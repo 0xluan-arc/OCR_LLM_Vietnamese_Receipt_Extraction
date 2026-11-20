@@ -1,0 +1,19 @@
+{
+  "seller_name": "CỬA HÀNG BÁN LẺ VIỆT NAM",
+  "seller_address": null,
+  "seller_phone": null,
+  "tax_id": null,
+  "invoice_number": null,
+  "timestamp": null,
+  "items": [],
+  "subtotal": null,
+  "discount": null,
+  "vat_amount": null,
+  "total_cost": 14,
+  "payment_method": null,
+  "img_id": "mcocr_vn_0109.jpg",
+  "image_path": "D:\\NCKH\\Data_HoaDon_NCKH\\01_MC_OCR_2021_Chuan_CuocThi\\images\\mcocr_vn_0109.jpg",
+  "gt_ocr_text": "CỬA HÀNG BÁN LẺ VIỆT NAM\nTổng cộng: 14",
+  "source_dataset": "DThai/mcocr-test-1",
+  "anno_image_quality": 0.85
+}

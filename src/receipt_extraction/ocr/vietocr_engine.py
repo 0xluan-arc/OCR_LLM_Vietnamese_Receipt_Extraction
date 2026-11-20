@@ -183,77 +183,212 @@ def merge_horizontal_boxes_into_lines(
     boxes: Sequence[OCRBoundingBox],
     w_img: int,
     h_img: int,
-    y_overlap_ratio: float = 0.50,
+    y_overlap_ratio: float = 0.45,
+    max_x_gap_ratio: float = 0.22,
 ) -> List[OCRBoundingBox]:
-    """Gom các hộp bao từ/cụm từ nằm trên cùng một dòng ngang thành một hộp bao dòng hoàn chỉnh."""
+    """Gom các hộp bao từ/cụm từ nằm trên cùng một dòng ngang thành hộp bao dòng hoàn chỉnh.
+
+    Cải tiến Reading Order cho hóa đơn nhiều cột (A4/A5/bảng):
+    - Gom cụm theo dải dòng ngang (row bands) dựa trên độ chồng lấp trục Y.
+    - Sắp xếp các hộp trong cùng một dòng theo thứ tự từ trái sang phải (x_min).
+    - Kiểm tra khoảng cách ngang (Delta X): nếu khoảng trống giữa 2 cụm từ vượt quá ngưỡng cột
+      (max_x_gap), tách thành các cụm cột riêng biệt trên cùng dòng thay vì gộp dính chùm.
+    """
     if not boxes:
         return []
 
-    sorted_boxes = sorted(boxes, key=lambda b: ((b.y_min + b.y_max) * 0.5, b.x_min))
+    valid_boxes = [
+        b for b in boxes
+        if (b.x_max - b.x_min) >= 6 and (b.y_max - b.y_min) >= 6
+    ]
+    if not valid_boxes:
+        return []
+
+    # Bước 1: Sắp xếp theo tâm Y để phân cụm thành các hàng ngang (row bands)
+    by_y = sorted(valid_boxes, key=lambda b: ((b.y_min + b.y_max) * 0.5, b.x_min))
+    rows: List[List[OCRBoundingBox]] = []
+
+    for b in by_y:
+        bh = max(1, b.y_max - b.y_min)
+        b_cy = (b.y_min + b.y_max) * 0.5
+        placed = False
+        for row in rows:
+            # So sánh với hộp đại diện của hàng hiện tại
+            r_ymin = min(rb.y_min for rb in row)
+            r_ymax = max(rb.y_max for rb in row)
+            rh = max(1, r_ymax - r_ymin)
+            r_cy = (r_ymin + r_ymax) * 0.5
+            overlap_y = min(r_ymax, b.y_max) - max(r_ymin, b.y_min)
+            min_h = min(rh, bh)
+            center_diff = abs(r_cy - b_cy)
+            if overlap_y >= y_overlap_ratio * min_h or center_diff <= 0.48 * min_h:
+                row.append(b)
+                placed = True
+                break
+        if not placed:
+            rows.append([b])
+
+    # Bước 2: Trong từng hàng ngang, sắp xếp từ trái sang phải (x_min) và kiểm tra khoảng cách cột Delta X
+    max_x_gap = max(40, int(w_img * max_x_gap_ratio)) if w_img > 0 else 120
     merged: List[OCRBoundingBox] = []
 
-    for b in sorted_boxes:
-        bw = b.x_max - b.x_min
-        bh = b.y_max - b.y_min
-        if bw < 6 or bh < 6:
-            continue
-        if not merged:
-            merged.append(b)
-            continue
+    for row in rows:
+        row.sort(key=lambda b: (b.x_min, b.y_min))
+        cur = row[0]
+        for b in row[1:]:
+            cur_h = max(1, cur.y_max - cur.y_min)
+            bh = max(1, b.y_max - b.y_min)
+            delta_x = b.x_min - cur.x_max
+            # Ngưỡng tách cột: khoảng trống ngang quá lớn so với chiều rộng ảnh và chiều cao chữ
+            col_gap_limit = max(max_x_gap, int(3.5 * max(cur_h, bh)))
+            if delta_x <= col_gap_limit:
+                cur = OCRBoundingBox(
+                    x_min=max(0, min(cur.x_min, b.x_min)),
+                    y_min=max(0, min(cur.y_min, b.y_min)),
+                    x_max=min(w_img, max(cur.x_max, b.x_max)),
+                    y_max=min(h_img, max(cur.y_max, b.y_max)),
+                )
+            else:
+                merged.append(cur)
+                cur = b
+        merged.append(cur)
 
-        last = merged[-1]
-        lh = max(1, last.y_max - last.y_min)
-        overlap_y = min(last.y_max, b.y_max) - max(last.y_min, b.y_min)
-        min_h = min(lh, max(1, bh))
-        center_diff = abs(((last.y_min + last.y_max) * 0.5) - ((b.y_min + b.y_max) * 0.5))
-
-        if overlap_y >= y_overlap_ratio * min_h or center_diff <= 0.45 * min_h:
-            merged[-1] = OCRBoundingBox(
-                x_min=max(0, min(last.x_min, b.x_min)),
-                y_min=max(0, min(last.y_min, b.y_min)),
-                x_max=min(w_img, max(last.x_max, b.x_max)),
-                y_max=min(h_img, max(last.y_max, b.y_max)),
-            )
-        else:
-            merged.append(b)
-
-    merged.sort(key=lambda b: (b.y_min, b.x_min))
     return merged
 
 
+_FINANCIAL_LINE_KEYWORDS_RE = re.compile(
+    r"(?:tong|cong|tien|thanh\s*toan|tam\s*tinh|giam|chiet\s*khau|khuyen\s*mai|"
+    r"vat|thue|gtgt|mst|ma\s*so|sdt|dien\s*thoai|tel|hotline|hoa\s*don|so\s*hd|"
+    r"ngay|gio|sl|don\s*gia|thanh\s*tien|vnd|vnđ|subtotal|discount|total|tax|cash)",
+    flags=re.IGNORECASE,
+)
+_MONEY_AMOUNT_RE = re.compile(r"(?:\d{1,3}(?:[.,]\d{3})+|\d+\s*(?:k|đ|vnd|vnđ|%))", flags=re.IGNORECASE)
+
+
 def clean_thermal_receipt_line_text(text: str) -> str:
-    """Làm sạch văn bản dòng hóa đơn: loại bỏ ký tự viền bàn (=, |, —) và chuẩn hóa số tiền bị tách khoảng trắng."""
+    """Làm sạch văn bản dòng hóa đơn: loại bỏ ký tự viền bàn ở 2 đầu, giữ cấu trúc cột bảng và chuẩn hóa số tiền."""
     if not text:
         return ""
     s = text.strip()
-    # Loại bỏ ký tự nhiễu viền ở đầu/cuối dòng (ví dụ: '= | ', '— ', '¬ ')
-    s = re.sub(r"^[^A-Za-z0-9\u00C0-\u1EF9+\-]+", "", s)
-    s = re.sub(r"[^A-Za-z0-9\u00C0-\u1EF9%.,:)]+$", "", s).strip()
+    # Loại bỏ ký tự nhiễu viền ở đầu/cuối dòng (ví dụ: '= | ', '— ', '¬ ', '+---+')
+    s = re.sub(r"^[^A-Za-z0-9\u00C0-\u1EF9+\-(]+", "", s)
+    s = re.sub(r"[^A-Za-z0-9\u00C0-\u1EF9%.,:)\]]+$", "", s).strip()
     if not s:
         return ""
+    # Chuẩn hóa các đường kẻ bảng liên tiếp ở giữa dòng (ví dụ: '||' hoặc '| --- |') thành ' | '
+    s = re.sub(r"\s*\|\s*", " | ", s)
+    s = re.sub(r"(?:\s*\|\s*){2,}", " | ", s)
     # Khắc phục lỗi khoảng trắng chèn giữa dấu phẩy/chấm phân cách hàng nghìn: '27 , 866' -> '27,866'
     s = re.sub(r"(\d)\s*([,\.])\s*(\d{3})\b", r"\1\2\3", s)
     # Khắc phục dấu trừ bị đọc nhầm thành '=' hoặc '~' trước số tiền giảm giá
     s = re.sub(r"(?<=\s)[=~](\d+[.,]\d+%?)", r"-\1", s)
-    s = re.sub(r"\s+", " ", s).strip()
+    s = re.sub(r"\s+", " ", s).strip(" |")
     return s
 
 
 def is_valid_receipt_ocr_line(text: str, confidence: float) -> bool:
-    """Kiểm định xem một dòng OCR có phải là văn bản thực sự trên hóa đơn hay nhiễu từ vùng làm mờ/nền bàn."""
+    """Kiểm định xem một dòng OCR có phải là văn bản thực sự trên hóa đơn hay nhiễu từ vùng làm mờ/nền bàn.
+
+    Đã nới lỏng cho hóa đơn có bảng biểu (|, ---) và bảo vệ 100% các dòng chứa từ khóa tài chính / số tiền.
+    """
     if not text:
         return False
+
     alnum = sum(c.isalnum() for c in text)
     digits = sum(c.isdigit() for c in text)
-    if alnum < 2:
+    if alnum < 2 and digits < 1:
         return False
-    if alnum / float(len(text)) < 0.50:
-        return False
-    # Các dòng có chữ số tiền tệ/số lượng được phép ngưỡng tin cậy thấp hơn dòng chữ thuần túy
-    min_conf = 0.42 if digits >= 2 else 0.64
+
+    # Kiểm tra tín hiệu tài chính / số tiền để bảo vệ tuyệt đối dòng quan trọng
+    import unicodedata
+    norm_no_accent = "".join(
+        c for c in unicodedata.normalize("NFD", text.lower().replace("đ", "d"))
+        if unicodedata.category(c) != "Mn"
+    )
+    has_financial_signal = bool(
+        _FINANCIAL_LINE_KEYWORDS_RE.search(norm_no_accent)
+        or _MONEY_AMOUNT_RE.search(norm_no_accent)
+        or _MONEY_AMOUNT_RE.search(text.lower())
+    )
+
+    # Loại bỏ các ký tự kẻ khung bảng (|, -, +, =, _, ~, *) trước khi tính tỷ lệ chữ/số
+    stripped_table_chars = re.sub(r"[\|\-\+=\_~\*\s]+", "", text)
+    effective_len = max(1, len(stripped_table_chars))
+    alnum_ratio_clean = alnum / float(effective_len)
+    alnum_ratio_raw = alnum / float(len(text))
+
+    if not has_financial_signal:
+        # Nới lỏng tỷ lệ chữ/số: chỉ loại bỏ khi cả chuỗi đã lọc viền bảng vẫn chứa quá nhiều ký tự rác
+        if alnum_ratio_clean < 0.45 and alnum_ratio_raw < 0.30:
+            return False
+
+    # Các dòng có tín hiệu tài chính hoặc chữ số tiền tệ/số lượng được phép ngưỡng tin cậy thấp hơn
+    if has_financial_signal:
+        min_conf = 0.32
+    elif digits >= 2:
+        min_conf = 0.38
+    else:
+        min_conf = 0.55
+
     if confidence < min_conf:
         return False
     return True
+
+
+def clean_tabular_document_for_ocr(pil_img: Image.Image) -> Tuple[Image.Image, bool]:
+    """Tự động phát hiện hóa đơn dạng bảng/khung viền A4/A5 và khử đường kẻ lưới + watermark màu.
+
+    - Bảo toàn 100% ảnh hóa đơn in nhiệt thông thường (is_tabular=False).
+    - Khi phát hiện lưới bảng (dọc + ngang), dùng phép chiếu kênh cực đại max(R,G,B) để loại bỏ
+      watermark/dấu mộc màu (đỏ/xanh nhạt), xóa khung viền trang trí ngoài cùng và xóa đường kẻ bảng
+      để tránh Tesseract/OCR đọc dọc theo viền hoặc bỏ sót các dòng trong bảng.
+    """
+    try:
+        rgb = np.array(pil_img.convert("RGB"))
+        h, w = rgb.shape[:2]
+        if h < 300 or w < 300:
+            return pil_img, False
+
+        r, g, b = cv2.split(rgb)
+        gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
+        inv = cv2.threshold(gray, 200, 255, cv2.THRESH_BINARY_INV)[1]
+
+        h_kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (max(60, w // 12), 1))
+        v_kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (1, max(60, h // 18)))
+        h_lines = cv2.morphologyEx(inv, cv2.MORPH_OPEN, h_kernel)
+        v_lines = cv2.morphologyEx(inv, cv2.MORPH_OPEN, v_kernel)
+
+        v_ratio = np.count_nonzero(v_lines) / float(h * w)
+        h_ratio = np.count_nonzero(h_lines) / float(h * w)
+        has_table = (v_ratio > 0.0005 and h_ratio > 0.0005) or (v_ratio + h_ratio > 0.003)
+        if not has_table:
+            return pil_img, False
+
+        # Bảo toàn cả chữ đen, chữ xanh đậm VÀ số hóa đơn in mực đỏ đậm (min(R,G,B) < 95),
+        # đồng thời xóa sạch watermark màu nhạt / nền giấy (min(R,G,B) >= 95 và max(R,G,B) > 170)
+        max_c = np.maximum(np.maximum(r, g), b)
+        min_c = np.minimum(np.minimum(r, g), b)
+        clean = gray.copy()
+        clean[(min_c >= 95) & (max_c > 170)] = 255
+
+        # Xóa khung viền hoa văn trang trí sát mép trang (3.2% ngang, 2.2% dọc)
+        m_x, m_y = int(w * 0.032), int(h * 0.022)
+        clean[:m_y, :] = 255
+        clean[h - m_y :, :] = 255
+        clean[:, :m_x] = 255
+        clean[:, w - m_x :] = 255
+
+        # Phát hiện và xóa đường kẻ lưới bảng ngang & dọc
+        inv_c = cv2.threshold(clean, 200, 255, cv2.THRESH_BINARY_INV)[1]
+        hl = cv2.morphologyEx(inv_c, cv2.MORPH_OPEN, h_kernel)
+        vl = cv2.morphologyEx(inv_c, cv2.MORPH_OPEN, v_kernel)
+        grid = cv2.add(hl, vl)
+        clean[grid > 0] = 255
+        clean[clean > 188] = 255
+
+        return Image.fromarray(clean).convert("RGB"), True
+    except Exception:
+        return pil_img, False
 
 
 def _resolve_local_vietocr_weights(model_name: str) -> Optional[Path]:
@@ -409,24 +544,38 @@ class VietOCREngine(BaseOCREngine):
         return "", 0.0
 
     def _recognize_hybrid_two_stage(self, pil_img: Image.Image, t0: float) -> OCRResult:
-        """Quy trình nhận dạng 2 giai đoạn kết hợp phát hiện dòng đa chế độ, tái nhận dạng vùng mờ và lọc nhiễu."""
+        """Quy trình nhận dạng 2 giai đoạn kết hợp khử lưới bảng A4/A5, phát hiện dòng đa chế độ, tái nhận dạng vùng mờ và lọc nhiễu."""
         w_img, h_img = pil_img.size
         tess_p6 = TesseractOCREngine(psm=6)
         ok, err = tess_p6.is_available()
         if not ok:
             return OCRResult(engine_name=self.name, error_message=err)
 
-        res_main = tess_p6.recognize(pil_img)
+        work_img, is_tabular = clean_tabular_document_for_ocr(pil_img)
+        res_main = tess_p6.recognize(work_img)
         candidate_lines = list(res_main.lines)
 
-        # Nếu psm=6 tìm được quá ít dòng hợp lệ, chạy bổ sung psm=4 (Single column of variable sizes)
         valid_main = [
             ln for ln in candidate_lines
             if is_valid_receipt_ocr_line(clean_thermal_receipt_line_text(ln.text), ln.confidence or 0.0)
         ]
+
+        # Nếu ảnh bảng sau khi khử lưới có ít dòng hơn ảnh gốc (trường hợp hiếm), đối chiếu với ảnh gốc
+        if is_tabular and len(valid_main) < 8:
+            res_raw = tess_p6.recognize(pil_img)
+            valid_raw = [
+                ln for ln in res_raw.lines
+                if is_valid_receipt_ocr_line(clean_thermal_receipt_line_text(ln.text), ln.confidence or 0.0)
+            ]
+            if len(valid_raw) > len(valid_main):
+                candidate_lines = list(res_raw.lines)
+                valid_main = valid_raw
+                work_img = pil_img
+
+        # Nếu psm=6 tìm được quá ít dòng hợp lệ, chạy bổ sung psm=4 (Single column of variable sizes)
         if len(valid_main) < 4:
             tess_p4 = TesseractOCREngine(psm=4)
-            res_p4 = tess_p4.recognize(pil_img)
+            res_p4 = tess_p4.recognize(work_img)
             valid_p4 = [
                 ln for ln in res_p4.lines
                 if is_valid_receipt_ocr_line(clean_thermal_receipt_line_text(ln.text), ln.confidence or 0.0)
@@ -702,31 +851,44 @@ class PaddleVietOCREngine(VietOCREngine):
                             items.append((bb, txt, conf))
 
                     if items:
-                        # Sắp xếp và gom các cụm từ trên cùng một dòng ngang (trái sang phải)
+                        # Sắp xếp và gom các cụm từ trên cùng một dòng ngang (trái sang phải) kèm phân tách cột Delta X
                         items.sort(key=lambda it: ((it[0].y_min + it[0].y_max) * 0.5, it[0].x_min))
                         grouped: List[List[Tuple[OCRBoundingBox, str, float]]] = []
                         for it in items:
-                            if not grouped:
-                                grouped.append([it])
-                                continue
-                            last_grp = grouped[-1]
-                            last_bb = last_grp[-1][0]
                             cur_bb = it[0]
-                            lh = max(1, last_bb.y_max - last_bb.y_min)
                             ch = max(1, cur_bb.y_max - cur_bb.y_min)
-                            min_h = min(lh, ch)
-                            overlap_y = min(last_bb.y_max, cur_bb.y_max) - max(last_bb.y_min, cur_bb.y_min)
-                            center_diff = abs(((last_bb.y_min + last_bb.y_max) * 0.5) - ((cur_bb.y_min + cur_bb.y_max) * 0.5))
-                            if overlap_y >= 0.45 * min_h or center_diff <= 0.45 * min_h:
-                                last_grp.append(it)
-                            else:
+                            cur_cy = (cur_bb.y_min + cur_bb.y_max) * 0.5
+                            placed = False
+                            for grp in grouped:
+                                g_ymin = min(x[0].y_min for x in grp)
+                                g_ymax = max(x[0].y_max for x in grp)
+                                gh = max(1, g_ymax - g_ymin)
+                                g_cy = (g_ymin + g_ymax) * 0.5
+                                min_h = min(gh, ch)
+                                overlap_y = min(g_ymax, cur_bb.y_max) - max(g_ymin, cur_bb.y_min)
+                                center_diff = abs(g_cy - cur_cy)
+                                if overlap_y >= 0.45 * min_h or center_diff <= 0.48 * min_h:
+                                    grp.append(it)
+                                    placed = True
+                                    break
+                            if not placed:
                                 grouped.append([it])
 
+                        col_gap_base = max(40, int(w_img * 0.16)) if w_img > 0 else 100
                         ocr_lines: List[OCRLine] = []
                         for grp in grouped:
-                            grp.sort(key=lambda x: x[0].x_min)
-                            line_txt = " ".join(x[1] for x in grp).strip()
-                            line_txt = clean_thermal_receipt_line_text(line_txt) or " ".join(x[1] for x in grp).strip()
+                            grp.sort(key=lambda x: (x[0].x_min, x[0].y_min))
+                            # Chèn ký hiệu phân cách cột ' | ' nếu khoảng cách ngang Delta X giữa 2 cụm từ lớn
+                            parts: List[str] = [grp[0][1]]
+                            for prev_it, cur_it in zip(grp, grp[1:]):
+                                prev_bb, cur_bb = prev_it[0], cur_it[0]
+                                delta_x = cur_bb.x_min - prev_bb.x_max
+                                avg_h = max(1, ((prev_bb.y_max - prev_bb.y_min) + (cur_bb.y_max - cur_bb.y_min)) // 2)
+                                if delta_x > max(col_gap_base, int(3.0 * avg_h)):
+                                    parts.append("|")
+                                parts.append(cur_it[1])
+                            raw_joined = " ".join(parts).strip()
+                            line_txt = clean_thermal_receipt_line_text(raw_joined) or raw_joined
                             avg_conf = sum(x[2] for x in grp) / len(grp)
                             merged_bb = OCRBoundingBox(
                                 x_min=min(x[0].x_min for x in grp),

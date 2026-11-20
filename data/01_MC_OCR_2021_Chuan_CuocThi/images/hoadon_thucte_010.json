@@ -1,0 +1,32 @@
+{
+  "seller_name": "MINISTOP NGUYEN GIA TRI",
+  "seller_address": "120 Nguyen Gia Tri, P.25, Q. Binh Thanh, TP.HCM",
+  "seller_phone": "028 3512 9090",
+  "tax_id": "0311234987",
+  "invoice_number": "MS-20261021-77",
+  "timestamp": "21/10/2026 21:05:10",
+  "items": [
+    {
+      "item_name": "Ga ran Karage xau 3 vien",
+      "quantity": 2.0,
+      "unit_price": 25000,
+      "total_price": 50000
+    },
+    {
+      "item_name": "Nuoc ngot Pepsi Zero 320ml",
+      "quantity": 2.0,
+      "unit_price": 11000,
+      "total_price": 22000
+    }
+  ],
+  "subtotal": 72000,
+  "discount": 2000,
+  "vat_amount": 5600,
+  "total_cost": 75600,
+  "payment_method": "Tien mat",
+  "img_id": "hoadon_thucte_010.jpg",
+  "image_path": "D:\\NCKH\\Data_HoaDon_NCKH\\01_MC_OCR_2021_Chuan_CuocThi\\images\\hoadon_thucte_010.jpg",
+  "gt_ocr_text": "MINISTOP NGUYEN GIA TRI\nDia chi: 120 Nguyen Gia Tri, P.25, Q. Binh Thanh, TP.HCM\nSDT: 028 3512 9090\nMST: 0311234987\nSo HD: MS-20261021-77\nNgay: 21/10/2026 21:05:10\nGa ran Karage xau 3 vien 2 25.000 50.000\nNuoc ngot Pepsi Zero 320ml 2 11.000 22.000\nTam tinh: 72.000\nGiam gia: -2.000\nThue VAT (8%): 5.600\nTong thanh toan: 75.600\nHinh thuc thanh toan: Tien mat",
+  "anno_image_quality": 0.88,
+  "source_type": "synthetic_test"
+}

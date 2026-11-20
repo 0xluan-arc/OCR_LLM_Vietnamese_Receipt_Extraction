@@ -1,0 +1,32 @@
+{
+  "seller_name": "GS25 CONG HOA TAN BINH",
+  "seller_address": "19A Cong Hoa, P.12, Q. Tan Binh, TP.HCM",
+  "seller_phone": "028 3811 2525",
+  "tax_id": "0314556677",
+  "invoice_number": "GS-20261020-18",
+  "timestamp": "20/10/2026 08:25:30",
+  "items": [
+    {
+      "item_name": "Mi tron Indomie trung op la",
+      "quantity": 1.0,
+      "unit_price": 32000,
+      "total_price": 32000
+    },
+    {
+      "item_name": "Tra xanh Khong Do 455ml",
+      "quantity": 2.0,
+      "unit_price": 12000,
+      "total_price": 24000
+    }
+  ],
+  "subtotal": 56000,
+  "discount": 6000,
+  "vat_amount": 4000,
+  "total_cost": 54000,
+  "payment_method": "Tien mat",
+  "img_id": "hoadon_thucte_008.jpg",
+  "image_path": "D:\\NCKH\\Data_HoaDon_NCKH\\01_MC_OCR_2021_Chuan_CuocThi\\images\\hoadon_thucte_008.jpg",
+  "gt_ocr_text": "GS25 CONG HOA TAN BINH\nDia chi: 19A Cong Hoa, P.12, Q. Tan Binh, TP.HCM\nSDT: 028 3811 2525\nMST: 0314556677\nSo HD: GS-20261020-18\nNgay: 20/10/2026 08:25:30\nMi tron Indomie trung op la 1 32.000 32.000\nTra xanh Khong Do 455ml 2 12.000 24.000\nTam tinh: 56.000\nGiam gia: -6.000\nThue VAT (8%): 4.000\nTong thanh toan: 54.000\nHinh thuc thanh toan: Tien mat",
+  "anno_image_quality": 0.88,
+  "source_type": "synthetic_test"
+}

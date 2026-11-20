@@ -1,0 +1,32 @@
+{
+  "seller_name": "THE COFFEE HOUSE CAO THANG",
+  "seller_address": "86 Cao Thang, P.4, Q3, TP.HCM",
+  "seller_phone": "1800 6936",
+  "tax_id": "0312890123",
+  "invoice_number": "TCH-2026-5501",
+  "timestamp": "19/10/2026 15:12:45",
+  "items": [
+    {
+      "item_name": "Hi-Tea Vai Size M",
+      "quantity": 2.0,
+      "unit_price": 49000,
+      "total_price": 98000
+    },
+    {
+      "item_name": "Banh Mi Que Pate Nong",
+      "quantity": 2.0,
+      "unit_price": 19000,
+      "total_price": 38000
+    }
+  ],
+  "subtotal": 136000,
+  "discount": 16000,
+  "vat_amount": 9600,
+  "total_cost": 129600,
+  "payment_method": "ZaloPay",
+  "img_id": "hoadon_thucte_007.jpg",
+  "image_path": "D:\\NCKH\\Data_HoaDon_NCKH\\01_MC_OCR_2021_Chuan_CuocThi\\images\\hoadon_thucte_007.jpg",
+  "gt_ocr_text": "THE COFFEE HOUSE CAO THANG\nDia chi: 86 Cao Thang, P.4, Q3, TP.HCM\nSDT: 1800 6936\nMST: 0312890123\nSo HD: TCH-2026-5501\nNgay: 19/10/2026 15:12:45\nHi-Tea Vai Size M 2 49.000 98.000\nBanh Mi Que Pate Nong 2 19.000 38.000\nTam tinh: 136.000\nGiam gia: -16.000\nThue VAT (8%): 9.600\nTong thanh toan: 129.600\nHinh thuc thanh toan: ZaloPay",
+  "anno_image_quality": 0.88,
+  "source_type": "synthetic_test"
+}

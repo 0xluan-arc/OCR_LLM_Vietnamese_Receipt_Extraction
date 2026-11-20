@@ -63,12 +63,23 @@ class PathSettings:
     configs_dir: Path = PROJECT_ROOT / "configs"
     experiments_dir: Path = PROJECT_ROOT / "experiments"
     artifacts_dir: Path = PROJECT_ROOT / "artifacts"
-    # Kho dữ liệu tập trung D:\NCKH\Data_HoaDon_NCKH
-    external_data_hub_dir: Path = PROJECT_ROOT.parent / "Data_HoaDon_NCKH"
-    mcocr_standard_dir: Path = PROJECT_ROOT.parent / "Data_HoaDon_NCKH" / "01_MC_OCR_2021_Chuan_CuocThi"
-    self_captured_300_dir: Path = PROJECT_ROOT.parent / "Data_HoaDon_NCKH" / "02_HoaDon_ThucTe_TuChup_300Anh"
-    synthetic_test_10_dir: Path = PROJECT_ROOT.parent / "Data_HoaDon_NCKH" / "03_HoaDon_MoPhong_KiemThu_10Mau"
-    splits_and_cms_dir: Path = PROJECT_ROOT.parent / "Data_HoaDon_NCKH" / "04_DuLieu_DaChiaTap_Train_Val_Test"
+    # Kho dữ liệu tập trung (ưu tiên data nội bộ của dự án, fallback sang Data_HoaDon_NCKH)
+    external_data_hub_dir: Path = PROJECT_ROOT / "data"
+    mcocr_standard_dir: Path = PROJECT_ROOT / "data" / "01_MC_OCR_2021_Chuan_CuocThi"
+    self_captured_300_dir: Path = PROJECT_ROOT / "data" / "02_HoaDon_ThucTe_TuChup_300Anh"
+    synthetic_test_10_dir: Path = PROJECT_ROOT / "data" / "03_HoaDon_MoPhong_KiemThu_10Mau"
+    splits_and_cms_dir: Path = PROJECT_ROOT / "data" / "04_DuLieu_DaChiaTap_Train_Val_Test"
+
+    def __post_init__(self) -> None:
+        # Nếu thư mục data nội bộ chưa có, tự động fallback sang kho cha Data_HoaDon_NCKH
+        if not self.mcocr_standard_dir.is_dir():
+            alt_hub = PROJECT_ROOT.parent / "Data_HoaDon_NCKH"
+            if alt_hub.is_dir():
+                self.external_data_hub_dir = alt_hub
+                self.mcocr_standard_dir = alt_hub / "01_MC_OCR_2021_Chuan_CuocThi"
+                self.self_captured_300_dir = alt_hub / "02_HoaDon_ThucTe_TuChup_300Anh"
+                self.synthetic_test_10_dir = alt_hub / "03_HoaDon_MoPhong_KiemThu_10Mau"
+                self.splits_and_cms_dir = alt_hub / "04_DuLieu_DaChiaTap_Train_Val_Test"
 
 
 @dataclass
@@ -91,9 +102,9 @@ class OCRSettings:
 
 @dataclass
 class LLMSettings:
-    """Cấu hình cho LLM Extractor."""
+    """Cấu hình cho LLM Extractor (Mặc định: mô hình QLoRA đã đóng gói 'qwen25-receipt-vn')."""
     provider: str = field(default_factory=lambda: os.getenv("LLM_PROVIDER", "none").lower())
-    model: str = field(default_factory=lambda: os.getenv("LLM_MODEL", "qwen2.5:1.5b-instruct"))
+    model: str = field(default_factory=lambda: os.getenv("LLM_MODEL", "qwen25-receipt-vn"))
     api_key: Optional[str] = field(default_factory=lambda: os.getenv("LLM_API_KEY"))
     base_url: str = field(default_factory=lambda: os.getenv("LLM_BASE_URL", "http://localhost:11434/v1"))
     timeout_sec: int = field(default_factory=lambda: get_env_int("LLM_TIMEOUT_SEC", 180))

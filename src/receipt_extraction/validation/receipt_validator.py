@@ -529,7 +529,7 @@ def sanitize_and_ground_receipt_data(
                 scanned_totals.extend(amounts)
             elif re.search(r"(?:tam\s*tinh|cong\s*tien\s*hang|tien\s*hang|tong\s*tien\s*hang|sub\s*ttl|subtotal|sub\s*total)", line_norm):
                 scanned_subtotals.extend(amounts)
-            elif re.search(r"(?:giam\s*gia|chiet\s*khau|km\b|khuyen\s*mai|voucher|coupon|disc(?:ount)?)", line_norm):
+            elif re.search(r"(?:giam\s*gia|da\s*giam|ba\s*giam|chiet\s*khau|km\b|khuyen\s*mai|voucher|coupon|disc(?:ount)?)", line_norm):
                 scanned_discounts.extend(amounts)
             elif re.search(r"(?:vat|thue\s*gtgt|thue|pb1\b|tax\b)", line_norm):
                 scanned_vats.extend(amounts)
@@ -544,7 +544,7 @@ def sanitize_and_ground_receipt_data(
 
         # (a) Kiểm tra Discount
         has_discount_kw = bool(
-            re.search(r"(?:giam\s*gia|chiet\s*khau|km\b|khuyen\s*mai|voucher|coupon|disc(?:ount)?)", _strip_accents(raw_ocr_text).lower())
+            re.search(r"(?:giam\s*gia|da\s*giam|ba\s*giam|chiet\s*khau|km\b|khuyen\s*mai|voucher|coupon|disc(?:ount)?)", _strip_accents(raw_ocr_text).lower())
         )
         if data.discount is not None:
             if not discount_grounded or not has_discount_kw:
@@ -567,6 +567,15 @@ def sanitize_and_ground_receipt_data(
             if scanned_subtotals:
                 data.subtotal = scanned_subtotals[0]
             elif sum_items > 0 and is_grounded(sum_items):
+                data.subtotal = sum_items
+            elif (
+                sum_items > 0
+                and data.discount
+                and data.total_cost
+                and is_grounded(data.discount)
+                and is_grounded(data.total_cost)
+                and abs((sum_items - data.discount + (data.vat_amount or 0)) - data.total_cost) <= 10
+            ):
                 data.subtotal = sum_items
             else:
                 data.subtotal = None

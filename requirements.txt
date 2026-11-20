@@ -2,6 +2,13 @@
 # OCR & LLM VIETNAMESE RECEIPT EXTRACTION - MINIMAL REQUIREMENTS (PHASE 1 - MVP)
 # ==============================================================================
 
+# API Backend & Phục vụ Test
+fastapi>=0.109.0
+uvicorn>=0.27.0
+python-multipart>=0.0.6
+httpx>=0.26.0
+
+
 # Core & Xử lý dữ liệu
 numpy>=1.24.0,<2.0.0
 Pillow>=10.0.0
@@ -32,9 +39,9 @@ pytesseract>=0.3.10
 # 1. PyTorch (chọn phiên bản CUDA tương ứng driver):
 #    pip install torch torchvision --index-url https://download.pytorch.org/whl/cu121
 # 2. VietOCR:
-#    pip install vietocr
+#   pip install vietocr
 # 3. PaddleOCR:
 #    pip install paddlepaddle-gpu paddleocr (hoặc paddlepaddle bản CPU)
 # 4. Tesseract OCR wrapper:
-#    pip install pytesseract
+#   pip install pytesseract
 # ------------------------------------------------------------------------------

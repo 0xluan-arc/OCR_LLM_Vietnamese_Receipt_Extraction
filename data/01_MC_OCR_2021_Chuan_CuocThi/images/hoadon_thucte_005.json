@@ -1,0 +1,32 @@
+{
+  "seller_name": "FAMILYMART NGUYEN DINH CHIEU",
+  "seller_address": "180 Nguyen Dinh Chieu, P.6, Q3, TP.HCM",
+  "seller_phone": "028 3930 5566",
+  "tax_id": "0311998877",
+  "invoice_number": "FM-2026-7712",
+  "timestamp": "19/10/2026 07:50:12",
+  "items": [
+    {
+      "item_name": "Com nam ca hoi Mayo",
+      "quantity": 2.0,
+      "unit_price": 22000,
+      "total_price": 44000
+    },
+    {
+      "item_name": "Sua dau nanh Fami 200ml",
+      "quantity": 2.0,
+      "unit_price": 8000,
+      "total_price": 16000
+    }
+  ],
+  "subtotal": 60000,
+  "discount": null,
+  "vat_amount": 4800,
+  "total_cost": 64800,
+  "payment_method": "Tien mat",
+  "img_id": "hoadon_thucte_005.jpg",
+  "image_path": "D:\\NCKH\\Data_HoaDon_NCKH\\01_MC_OCR_2021_Chuan_CuocThi\\images\\hoadon_thucte_005.jpg",
+  "gt_ocr_text": "FAMILYMART NGUYEN DINH CHIEU\nDia chi: 180 Nguyen Dinh Chieu, P.6, Q3, TP.HCM\nSDT: 028 3930 5566\nMST: 0311998877\nSo HD: FM-2026-7712\nNgay: 19/10/2026 07:50:12\nCom nam ca hoi Mayo 2 22.000 44.000\nSua dau nanh Fami 200ml 2 8.000 16.000\nTam tinh: 60.000\nThue VAT (8%): 4.800\nTong thanh toan: 64.800\nHinh thuc thanh toan: Tien mat",
+  "anno_image_quality": 0.88,
+  "source_type": "synthetic_test"
+}

@@ -21,6 +21,7 @@ try:
 except ImportError:
     CV2_AVAILABLE = False
 
+from receipt_extraction.config import config
 from receipt_extraction.ocr.factory import get_ocr_engine
 from receipt_extraction.ocr.base import OCRResult
 from receipt_extraction.preprocess.preprocessor import (
@@ -33,7 +34,9 @@ from receipt_extraction.schemas.receipt import ReceiptData, ReceiptItem, Validat
 from receipt_extraction.validation.receipt_validator import validate_receipt_data
 
 
-REAL_RECEIPT_PATH = Path("D:/NCKH/Data_HoaDon_NCKH/01_MC_OCR_2021_Chuan_CuocThi/images/hoadon_thucte_001.jpg")
+REAL_RECEIPT_PATH = config.paths.mcocr_standard_dir / "images" / "hoadon_thucte_001.jpg"
+if not REAL_RECEIPT_PATH.exists():
+    REAL_RECEIPT_PATH = Path("D:/NCKH/Data_HoaDon_NCKH/01_MC_OCR_2021_Chuan_CuocThi/images/hoadon_thucte_001.jpg")
 
 
 @pytest.mark.skipif(not CV2_AVAILABLE, reason="Yêu cầu OpenCV")

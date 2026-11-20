@@ -1,0 +1,32 @@
+{
+  "seller_name": "NHA THUOC AN KHANG QUAN 10",
+  "seller_address": "245 Su Van Hanh, P.9, Q10, TP.HCM",
+  "seller_phone": "1900 1572",
+  "tax_id": "0314889922",
+  "invoice_number": "AK-20261018-09",
+  "timestamp": "18/10/2026 16:05:40",
+  "items": [
+    {
+      "item_name": "Vien sui Berocca Performance",
+      "quantity": 1.0,
+      "unit_price": 98000,
+      "total_price": 98000
+    },
+    {
+      "item_name": "Nuoc muoi sinh ly Natri Clorid",
+      "quantity": 3.0,
+      "unit_price": 10000,
+      "total_price": 30000
+    }
+  ],
+  "subtotal": 128000,
+  "discount": null,
+  "vat_amount": 6400,
+  "total_cost": 134400,
+  "payment_method": "Tien mat",
+  "img_id": "hoadon_thucte_004.jpg",
+  "image_path": "D:\\NCKH\\Data_HoaDon_NCKH\\01_MC_OCR_2021_Chuan_CuocThi\\images\\hoadon_thucte_004.jpg",
+  "gt_ocr_text": "NHA THUOC AN KHANG QUAN 10\nDia chi: 245 Su Van Hanh, P.9, Q10, TP.HCM\nSDT: 1900 1572\nMST: 0314889922\nSo HD: AK-20261018-09\nNgay: 18/10/2026 16:05:40\nVien sui Berocca Performance 1 98.000 98.000\nNuoc muoi sinh ly Natri Clorid 3 10.000 30.000\nTam tinh: 128.000\nThue VAT (8%): 6.400\nTong thanh toan: 134.400\nHinh thuc thanh toan: Tien mat",
+  "anno_image_quality": 0.88,
+  "source_type": "synthetic_test"
+}

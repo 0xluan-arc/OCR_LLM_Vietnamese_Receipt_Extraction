@@ -92,13 +92,16 @@ class HybridNestedExtractor(BaseExtractor):
             self.last_needs_human_review = self.llm_extractor.last_needs_human_review
             return llm_data, llm_evidence
         except Exception:
+            regex_data = sanitize_and_ground_receipt_data(regex_data, raw_ocr_text=raw_ocr, recover_math=True)
             self.last_adaptation_mode = "hybrid_fallback_regex"
             self.last_input_tokens = 0
             self.last_output_tokens = 0
             self.last_retry_count = 0
+            issues_after, is_valid_after = validate_receipt_data(regex_data, raw_ocr_text=raw_ocr)
+            unextracted_after = check_unextracted_evidence(regex_data, raw_ocr)
             actionable = any(
                 iss.severity in (ValidationSeverity.WARNING, ValidationSeverity.ERROR)
-                for iss in issues
-            ) or (len(unextracted_issues) > 0) or (not is_valid)
+                for iss in issues_after
+            ) or (len(unextracted_after) > 0) or (not is_valid_after)
             self.last_needs_human_review = actionable
             return regex_data, regex_evidence

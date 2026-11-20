@@ -1,0 +1,38 @@
+{
+  "seller_name": "CONG TY CO PHAN SAI GON FOOD",
+  "seller_address": "Lô C24-24B/II, C25/I1, Đường 2F, Khu công nghiệp Vĩnh Lộc, Xã Vinh Lộc A, Huyện Bình Chánh, Tp.HCM, Việt Nam",
+  "seller_phone": "028. 3765 2061",
+  "tax_id": "0302994301",
+  "invoice_number": "00027568",
+  "timestamp": "15/10/2024 15:42:17",
+  "items": [
+    {
+      "item_name": "Cơm chiên hải sản ngũ sắc 200g",
+      "quantity": 5.0,
+      "unit_price": 19530,
+      "total_price": 97650
+    },
+    {
+      "item_name": "Com chiên Dương Châu 200g",
+      "quantity": 5.0,
+      "unit_price": 19530,
+      "total_price": 97650
+    },
+    {
+      "item_name": "Cơm chiên kim chi 200g",
+      "quantity": 5.0,
+      "unit_price": 19530,
+      "total_price": 97650
+    }
+  ],
+  "subtotal": 1297335,
+  "discount": null,
+  "vat_amount": 103787,
+  "total_cost": 1401122,
+  "payment_method": null,
+  "gt_ocr_text": "CONG TY CO PHAN SAI GON FOOD\nMã số thuế: 0302994301\nLô C24-24B/II, C25/I1, Đường 2F, Khu công nghiệp Vĩnh Lộc, Xã Vinh Lộc A, Huyện Bình Chánh, Tp.HCM, Việt Nam\nĐiện thoại: 028. 3765 2061\nHOA DON GIA TRI GIA TANG Ký hiệu : IC24TAB\nNgày 15 tháng 10 năm 2024 Số: 00027568\nHàng hóa chịu thuế suất: 1.297.335 103.787 1.401.122\nKý ngày: 15/10/2024 15:42:17",
+  "img_id": "mcocr_vn_0014.jpg",
+  "image_path": "D:\\NCKH\\Data_HoaDon_NCKH\\01_MC_OCR_2021_Chuan_CuocThi\\images\\mcocr_vn_0014.jpg",
+  "source_dataset": "DThai/mcocr",
+  "anno_image_quality": 0.9
+}

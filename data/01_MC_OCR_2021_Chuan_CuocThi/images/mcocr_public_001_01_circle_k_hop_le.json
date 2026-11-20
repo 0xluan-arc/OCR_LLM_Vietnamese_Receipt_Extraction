@@ -1,0 +1,37 @@
+{
+  "seller_name": "SIEU THI TIEN LOI CIRCLE K",
+  "seller_address": "123 Nguyen Thi Minh Khai, Q1, TP.HCM",
+  "seller_phone": null,
+  "tax_id": "0312456789",
+  "invoice_number": "CK-20261017-0892",
+  "timestamp": "17/10/2026 08:30:15",
+  "items": [
+    {
+      "item_name": "Ca phe sua da 330ml",
+      "quantity": 2.0,
+      "unit_price": 25000,
+      "total_price": 50000
+    },
+    {
+      "item_name": "Banh mi que pate",
+      "quantity": 2.0,
+      "unit_price": 15000,
+      "total_price": 30000
+    },
+    {
+      "item_name": "Nuoc khoang Lavie",
+      "quantity": 2.0,
+      "unit_price": 10000,
+      "total_price": 20000
+    }
+  ],
+  "subtotal": 100000,
+  "discount": 5000,
+  "vat_amount": 7600,
+  "total_cost": 102600,
+  "payment_method": "Tien mat",
+  "img_id": "mcocr_public_001_01_circle_k_hop_le.jpg",
+  "image_path": "D:\\NCKH\\OCR_LLM_Vietnamese_Receipt_Extraction\\data\\raw\\mcocr\\mcocr_public_001_01_circle_k_hop_le.jpg",
+  "gt_ocr_text": "SIEU THI TIEN LOI CIRCLE K\nDia chi: 123 Nguyen Thi Minh Khai, Q1, TP.HCM\nMST: 0312456789\nSo HD: CK-20261017-0892\nNgay: 17/10/2026 08:30:15\n----------------------------------------\nCa phe sua da 330ml   2   25.000   50.000\nBanh mi que pate      2   15.000   30.000\nNuoc khoang Lavie     2   10.000   20.000\n----------------------------------------\nTam tinh:                         100.000\nGiam gia:                          -5.000\nThue VAT (8%):                      7.600\nTong thanh toan:                  102.600\nHinh thuc thanh toan: Tien mat",
+  "anno_image_quality": 0.81
+}

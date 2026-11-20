@@ -66,8 +66,10 @@ def test_data_hub_structure_and_zero_leakage(tmp_path: Path) -> None:
 
 
 def test_actual_workspace_data_hub_files_exist() -> None:
-    """Kiểm chứng kho dữ liệu thật tại D:\\NCKH\\Data_HoaDon_NCKH đã được khởi tạo đầy đủ."""
-    hub_root = PROJECT_ROOT.parent / "Data_HoaDon_NCKH"
+    """Kiểm chứng kho dữ liệu thật tại data/ hoặc D:\\NCKH\\Data_HoaDon_NCKH đã được khởi tạo đầy đủ."""
+    hub_root = PROJECT_ROOT / "data"
+    if not (hub_root / "01_MC_OCR_2021_Chuan_CuocThi").is_dir():
+        hub_root = PROJECT_ROOT.parent / "Data_HoaDon_NCKH"
     assert (hub_root / "01_MC_OCR_2021_Chuan_CuocThi" / "images" / "hoadon_thucte_001.jpg").is_file()
     assert (hub_root / "02_HoaDon_ThucTe_TuChup_300Anh" / "README_HuongDanBoAnh.md").is_file()
     assert (hub_root / "03_HoaDon_MoPhong_KiemThu_10Mau" / "01_circle_k_hop_le.jpg").is_file()

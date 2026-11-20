@@ -1,0 +1,32 @@
+{
+  "seller_name": "BACH HOA XANH QUAN TAN BINH",
+  "seller_address": "312 Cong Hoa, P.13, Q. Tan Binh, TP.HCM",
+  "seller_phone": "1900 1908",
+  "tax_id": "0313049871",
+  "invoice_number": "BHX-882104",
+  "timestamp": "18/10/2026 10:42:11",
+  "items": [
+    {
+      "item_name": "Thit ba roi heo CP 500g",
+      "quantity": 1.0,
+      "unit_price": 89000,
+      "total_price": 89000
+    },
+    {
+      "item_name": "Cai ngot VietGAP 500g",
+      "quantity": 2.0,
+      "unit_price": 14000,
+      "total_price": 28000
+    }
+  ],
+  "subtotal": 117000,
+  "discount": 7000,
+  "vat_amount": 8800,
+  "total_cost": 118800,
+  "payment_method": "MoMo",
+  "img_id": "hoadon_thucte_002.jpg",
+  "image_path": "D:\\NCKH\\Data_HoaDon_NCKH\\01_MC_OCR_2021_Chuan_CuocThi\\images\\hoadon_thucte_002.jpg",
+  "gt_ocr_text": "BACH HOA XANH QUAN TAN BINH\nDia chi: 312 Cong Hoa, P.13, Q. Tan Binh, TP.HCM\nSDT: 1900 1908\nMST: 0313049871\nSo HD: BHX-882104\nNgay: 18/10/2026 10:42:11\nThit ba roi heo CP 500g 1 89.000 89.000\nCai ngot VietGAP 500g 2 14.000 28.000\nTam tinh: 117.000\nGiam gia: -7.000\nThue VAT (8%): 8.800\nTong thanh toan: 118.800\nHinh thuc thanh toan: MoMo",
+  "anno_image_quality": 0.88,
+  "source_type": "synthetic_test"
+}

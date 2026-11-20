@@ -1,0 +1,38 @@
+{
+  "seller_name": "CONG TY TNHH THUONG MAI DICH VU NGAN VIEN",
+  "seller_address": "79 Sương Nguyệt Ánh, Phường Bến Thành, Quận 1, TP. Hồ Chí Minh, Việt Nam",
+  "seller_phone": "028.38225579",
+  "tax_id": "0311236382",
+  "invoice_number": "00082597",
+  "timestamp": "26/09/2024",
+  "items": [
+    {
+      "item_name": "Nước Suối",
+      "quantity": 1.0,
+      "unit_price": 24000,
+      "total_price": 24000
+    },
+    {
+      "item_name": "Heineken Bac Lon",
+      "quantity": 2.0,
+      "unit_price": 39000,
+      "total_price": 78000
+    },
+    {
+      "item_name": "Sườn Heo Nướng Ngũ Vị",
+      "quantity": 1.0,
+      "unit_price": 255000,
+      "total_price": 255000
+    }
+  ],
+  "subtotal": 916000,
+  "discount": null,
+  "vat_amount": 74840,
+  "total_cost": 990840,
+  "payment_method": "Tiền mat/Chuyén khoản",
+  "gt_ocr_text": "CONG TY TNHH THUONG MAI DICH VU NGAN VIEN\nMã số thuế: 0311236382\nĐịa chỉ: 79 Sương Nguyệt Ánh, Phường Bến Thành, Quận 1, TP. Hồ Chí Minh, Việt Nam\nNgày 26 tháng 09 năm 2024 Số: 00082597\nĐiện thoại: 028.38225579\nHình thức thanh toán: Tiền mat/Chuyén khoản\nTổng cộng: 916.000 74.840 990.840",
+  "img_id": "mcocr_vn_0012.jpg",
+  "image_path": "D:\\NCKH\\Data_HoaDon_NCKH\\01_MC_OCR_2021_Chuan_CuocThi\\images\\mcocr_vn_0012.jpg",
+  "source_dataset": "DThai/mcocr",
+  "anno_image_quality": 0.9
+}

@@ -532,6 +532,8 @@ def run_extraction_pipeline(
         extracted_data, evidence = extractor.extract(ocr_res)
         used_mode = "regex_fallback_unverified"
 
+    from receipt_extraction.validation.receipt_validator import sanitize_and_ground_receipt_data
+    extracted_data = sanitize_and_ground_receipt_data(extracted_data, raw_ocr_text=ocr_res.raw_text, recover_math=True)
     validation_issues, is_valid = validate_receipt_data(extracted_data, raw_ocr_text=ocr_res.raw_text)
     if fallback_warning is not None:
         validation_issues.append(

@@ -1,0 +1,32 @@
+{
+  "seller_name": "GUARDIAN HEALTH & BEAUTY Q1",
+  "seller_address": "116 Nguyen Hue, P. Ben Nghe, Q1, TP.HCM",
+  "seller_phone": "1900 4449",
+  "tax_id": "0310987654",
+  "invoice_number": "GD-2026-9012",
+  "timestamp": "20/10/2026 18:40:00",
+  "items": [
+    {
+      "item_name": "Sua rua mat Cerave 236ml",
+      "quantity": 1.0,
+      "unit_price": 310000,
+      "total_price": 310000
+    },
+    {
+      "item_name": "Bong tay trang Silcot 82M",
+      "quantity": 2.0,
+      "unit_price": 42000,
+      "total_price": 84000
+    }
+  ],
+  "subtotal": 394000,
+  "discount": 34000,
+  "vat_amount": 28800,
+  "total_cost": 388800,
+  "payment_method": "Chuyen khoan",
+  "img_id": "hoadon_thucte_009.jpg",
+  "image_path": "D:\\NCKH\\Data_HoaDon_NCKH\\01_MC_OCR_2021_Chuan_CuocThi\\images\\hoadon_thucte_009.jpg",
+  "gt_ocr_text": "GUARDIAN HEALTH & BEAUTY Q1\nDia chi: 116 Nguyen Hue, P. Ben Nghe, Q1, TP.HCM\nSDT: 1900 4449\nMST: 0310987654\nSo HD: GD-2026-9012\nNgay: 20/10/2026 18:40:00\nSua rua mat Cerave 236ml 1 310.000 310.000\nBong tay trang Silcot 82M 2 42.000 84.000\nTam tinh: 394.000\nGiam gia: -34.000\nThue VAT (8%): 28.800\nTong thanh toan: 388.800\nHinh thuc thanh toan: Chuyen khoan",
+  "anno_image_quality": 0.88,
+  "source_type": "synthetic_test"
+}

@@ -48,7 +48,9 @@ def load_all_20_receipts() -> List[Tuple[str, ReceiptData, str]]:
             pass
 
     # 2. Bộ 2: 10 mẫu hóa đơn thực tế trong 01_MC_OCR_2021_Chuan_CuocThi/images
-    set2_dir = Path("D:/NCKH/Data_HoaDon_NCKH/01_MC_OCR_2021_Chuan_CuocThi/images")
+    set2_dir = config.paths.mcocr_standard_dir / "images"
+    if not set2_dir.exists():
+        set2_dir = Path("D:/NCKH/Data_HoaDon_NCKH/01_MC_OCR_2021_Chuan_CuocThi/images")
     if set2_dir.exists():
         for i in range(1, 11):
             jf = set2_dir / f"hoadon_thucte_{i:03d}.json"

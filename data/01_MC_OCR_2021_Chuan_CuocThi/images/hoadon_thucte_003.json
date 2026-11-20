@@ -1,0 +1,32 @@
+{
+  "seller_name": "PHUC LONG COFFEE & TEA EXPRESS",
+  "seller_address": "42 Ngo Duc Ke, P. Ben Nghe, Q1, TP.HCM",
+  "seller_phone": "028 6263 0377",
+  "tax_id": "0312567890",
+  "invoice_number": "PL-2026-0451",
+  "timestamp": "18/10/2026 13:20:05",
+  "items": [
+    {
+      "item_name": "Tra Dao Cam Sa Size L",
+      "quantity": 2.0,
+      "unit_price": 65000,
+      "total_price": 130000
+    },
+    {
+      "item_name": "Banh Croissant Bo Phap",
+      "quantity": 1.0,
+      "unit_price": 38000,
+      "total_price": 38000
+    }
+  ],
+  "subtotal": 168000,
+  "discount": 18000,
+  "vat_amount": 12000,
+  "total_cost": 162000,
+  "payment_method": "VNPay",
+  "img_id": "hoadon_thucte_003.jpg",
+  "image_path": "D:\\NCKH\\Data_HoaDon_NCKH\\01_MC_OCR_2021_Chuan_CuocThi\\images\\hoadon_thucte_003.jpg",
+  "gt_ocr_text": "PHUC LONG COFFEE & TEA EXPRESS\nDia chi: 42 Ngo Duc Ke, P. Ben Nghe, Q1, TP.HCM\nSDT: 028 6263 0377\nMST: 0312567890\nSo HD: PL-2026-0451\nNgay: 18/10/2026 13:20:05\nTra Dao Cam Sa Size L 2 65.000 130.000\nBanh Croissant Bo Phap 1 38.000 38.000\nTam tinh: 168.000\nGiam gia: -18.000\nThue VAT (8%): 12.000\nTong thanh toan: 162.000\nHinh thuc thanh toan: VNPay",
+  "anno_image_quality": 0.88,
+  "source_type": "synthetic_test"
+}

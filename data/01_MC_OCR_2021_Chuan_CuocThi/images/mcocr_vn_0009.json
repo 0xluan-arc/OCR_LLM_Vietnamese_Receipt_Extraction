@@ -1,0 +1,19 @@
+{
+  "seller_name": "CÔNG TY TNHH AEON VIỆT NAM",
+  "seller_address": "số 30, đường Tân Thắng, Phường Sơn Kỳ, Quận Tân Phú, TP. Hồ Chí Minh",
+  "seller_phone": null,
+  "tax_id": "0311241512",
+  "invoice_number": "367790",
+  "timestamp": "24/02/2024",
+  "items": [],
+  "subtotal": 155602,
+  "discount": null,
+  "vat_amount": 12448,
+  "total_cost": 168050,
+  "payment_method": null,
+  "gt_ocr_text": "CÔNG TY TNHH AEON VIỆT NAM\nGIA TRI GIÁ TANG Số hóa đơn :367790\nNgày 24 tháng 02 năm 2024\nMã số thuế :0311241512\nĐịa chỉ : số 30, đường Tân Thắng, Phường Sơn Kỳ, Quận Tân Phú, TP. Hồ Chí Minh\nHàng hóa chịu thuế suất 8% 155.602 Tiền thuế 8% 12.448 Thành tiền chịu thuế 8% 168.050\nTổng cộng phải thanh toán (VND): 168.050",
+  "img_id": "mcocr_vn_0009.jpg",
+  "image_path": "D:\\NCKH\\Data_HoaDon_NCKH\\01_MC_OCR_2021_Chuan_CuocThi\\images\\mcocr_vn_0009.jpg",
+  "source_dataset": "DThai/mcocr",
+  "anno_image_quality": 0.9
+}
