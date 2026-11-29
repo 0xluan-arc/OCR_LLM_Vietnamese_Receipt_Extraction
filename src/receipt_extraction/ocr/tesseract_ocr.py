@@ -138,22 +138,33 @@ class TesseractOCREngine(BaseOCREngine):
             )
 
         import pytesseract
-        from PIL import Image
+        from PIL import Image, ImageOps
 
         start_time = time.time()
         try:
             if isinstance(image_input, (str, Path)):
-                img = Image.open(str(image_input))
+                img = ImageOps.exif_transpose(Image.open(str(image_input)))
             elif isinstance(image_input, bytes):
-                img = Image.open(io.BytesIO(image_input))
+                img = ImageOps.exif_transpose(Image.open(io.BytesIO(image_input)))
             elif isinstance(image_input, Image.Image):
                 img = image_input
             else:
                 import numpy as np
                 if isinstance(image_input, np.ndarray):
-                    img = Image.fromarray(image_input)
+                    if image_input.ndim == 3 and image_input.shape[2] == 3:
+                        # OpenCV ndarray ở không gian BGR -> chuyển sang RGB chuẩn cho PIL & bộ khử watermark
+                        img = Image.fromarray(image_input[:, :, ::-1])
+                    else:
+                        img = Image.fromarray(image_input)
                 else:
                     return OCRResult(engine_name=self.name, error_message="Định dạng ảnh đầu vào không hợp lệ.")
+
+            # Tự động khử đường kẻ bảng và watermark màu trên hóa đơn GTGT A4/A5 (bảo toàn 100% hóa đơn nhiệt thường)
+            try:
+                from receipt_extraction.ocr.vietocr_engine import clean_tabular_document_for_ocr
+                img, _is_tabular = clean_tabular_document_for_ocr(img)
+            except Exception:
+                pass
 
             # Chuẩn bị cấu hình tesseract (dùng TESSDATA_PREFIX và posix path tránh lỗi quote của shlex trên Windows)
             if self.tessdata_dir:

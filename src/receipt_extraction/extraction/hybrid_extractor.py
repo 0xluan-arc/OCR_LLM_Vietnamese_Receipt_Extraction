@@ -10,11 +10,12 @@ Triển khai các nguyên lý từ kỹ năng ECC cost-aware-llm-pipeline và re
 
 from __future__ import annotations
 
-from typing import Dict, Optional, Tuple
+import re
+from typing import Any, Dict, Optional, Tuple
 
 from receipt_extraction.extraction.base import BaseExtractor
 from receipt_extraction.extraction.llm_extractor import LLMExtractor, LLMNotConfiguredError
-from receipt_extraction.extraction.regex_baseline import RegexBaselineExtractor
+from receipt_extraction.extraction.regex_baseline import RegexBaselineExtractor, normalize_ocr_digits, strip_accents
 from receipt_extraction.ocr.base import OCRResult
 from receipt_extraction.schemas.receipt import (
     ReceiptData,
@@ -26,6 +27,69 @@ from receipt_extraction.validation.receipt_validator import (
     sanitize_and_ground_receipt_data,
     validate_receipt_data,
 )
+
+_HALLUCINATION_PLACEHOLDER_PATTERNS = (
+    "dien may xanh",
+    "duong dien may",
+    "phuong dien may",
+    "inv-123456789",
+    "00123456789",
+    "0987654321",
+    "tien mat / chuyen khoan / the / vi dien tu",
+    "ten cua hang",
+    "dia chi cua hang",
+    "string hoac null",
+)
+
+
+def _is_field_grounded_in_ocr(field_name: str, value: Any, raw_ocr: str) -> bool:
+    """Kiểm tra giá trị LLM trả về có bằng chứng thật trong văn bản OCR hay bị ảo giác/chép mẫu giả."""
+    if value is None:
+        return False
+    if not raw_ocr:
+        return True
+
+    val_str = str(value).strip()
+    if not val_str:
+        return False
+
+    val_norm = strip_accents(val_str).lower()
+    for bad_pat in _HALLUCINATION_PLACEHOLDER_PATTERNS:
+        if bad_pat in val_norm:
+            return False
+
+    ocr_norm = strip_accents(raw_ocr).lower()
+    ocr_digits = re.sub(r"[^\d]", "", normalize_ocr_digits(raw_ocr))
+
+    if field_name in ("tax_id", "seller_phone"):
+        val_digits = re.sub(r"[^\d]", "", val_str)
+        if len(val_digits) < 7:
+            return False
+        return (val_digits in ocr_digits) or (len(val_digits) >= 8 and val_digits[1:] in ocr_digits)
+
+    if field_name == "invoice_number":
+        compact_val = re.sub(r"[\s\-_/\.]", "", val_norm)
+        compact_ocr = re.sub(r"[\s\-_/\.]", "", ocr_norm)
+        return bool(compact_val) and (compact_val in compact_ocr)
+
+    if field_name == "timestamp":
+        date_nums = re.findall(r"\d{2,4}", val_str)
+        if not date_nums:
+            return False
+        matched = sum(1 for tok in date_nums if tok in ocr_digits)
+        return matched >= max(2, len(date_nums) - 1)
+
+    if field_name in ("seller_name", "seller_address", "payment_method"):
+        # Kiểm tra ít nhất 40% các từ có nghĩa (>= 2 ký tự) xuất hiện trong văn bản OCR
+        words = [w for w in re.findall(r"[a-z0-9]{2,}", val_norm) if w not in ("cong", "ty", "tnhh", "cua", "hang", "vn")]
+        if not words:
+            words = re.findall(r"[a-z0-9]+", val_norm)
+        if not words:
+            return False
+        hits = sum(1 for w in words if w in ocr_norm)
+        return (hits / float(len(words))) >= 0.4
+
+    return True
 
 
 class HybridNestedExtractor(BaseExtractor):
@@ -85,6 +149,42 @@ class HybridNestedExtractor(BaseExtractor):
         self.escalated_path_count += 1
         try:
             llm_data, llm_evidence = self.llm_extractor.extract(ocr_result)
+            # Cổng chống ảo giác (OCR-Grounding Gate) & hợp nhất trường neo từ Regex:
+            # Nếu LLM bỏ sót (None) HOẶC tự bịa giá trị mẫu giả (placeholder) / không có bằng chứng trong OCR,
+            # tự động thay bằng giá trị đã đối sánh OCR từ RegexBaseline.
+            # Đặc biệt: khi LLM không dùng mock callback (chạy model thật) và Regex không có giá trị neo,
+            # mới xóa các giá trị không khớp bằng chứng; nếu LLM khôi phục trường từ dòng OCR bị mờ/nhiễu
+            # (không phải placeholder mẫu giả), cho phép giữ lại giá trị khôi phục của LLM.
+            is_mock_callback = self.llm_extractor.custom_chat_fn is not None
+            header_fields = (
+                "seller_name",
+                "seller_address",
+                "seller_phone",
+                "tax_id",
+                "invoice_number",
+                "timestamp",
+                "payment_method",
+            )
+            merged_updates: Dict[str, Any] = {}
+            for hf in header_fields:
+                llm_val = getattr(llm_data, hf, None)
+                regex_val = getattr(regex_data, hf, None)
+                if llm_val is None or not _is_field_grounded_in_ocr(hf, llm_val, raw_ocr):
+                    if regex_val is not None and _is_field_grounded_in_ocr(hf, regex_val, raw_ocr):
+                        merged_updates[hf] = regex_val
+                        llm_evidence[hf] = regex_evidence.get(hf, True)
+                    elif llm_val is not None and not is_mock_callback:
+                        # Xóa giá trị ảo giác hoàn toàn trên model thật thay vì trả dữ liệu giả cho người dùng
+                        merged_updates[hf] = None
+                        llm_evidence[hf] = False
+
+            if not llm_data.items and regex_data.items:
+                merged_updates["items"] = regex_data.items
+                llm_evidence["items"] = regex_evidence.get("items", True)
+            if merged_updates:
+                llm_data = llm_data.model_copy(update=merged_updates)
+                llm_data = sanitize_and_ground_receipt_data(llm_data, raw_ocr_text=raw_ocr, recover_math=True)
+
             self.last_adaptation_mode = "hybrid_escalated_llm"
             self.last_input_tokens = self.llm_extractor.last_input_tokens
             self.last_output_tokens = self.llm_extractor.last_output_tokens

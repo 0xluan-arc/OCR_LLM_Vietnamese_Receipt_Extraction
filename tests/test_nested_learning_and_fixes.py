@@ -20,7 +20,7 @@ from receipt_extraction.config import PROJECT_ROOT
 from receipt_extraction.extraction.hybrid_extractor import HybridNestedExtractor
 from receipt_extraction.extraction.llm_extractor import LLMExtractor
 from receipt_extraction.extraction.regex_baseline import RegexBaselineExtractor
-from receipt_extraction.memory.cms_store import DeltaRuleMemoryMatrix
+from receipt_extraction.memory.cms_store import DeltaRuleMemoryMatrix, OmegaRuleMemoryMatrix
 from receipt_extraction.ocr.base import OCRBoundingBox, OCRLine, OCRResult
 from receipt_extraction.ocr.factory import get_ocr_engine
 from receipt_extraction.optimizers.nested_optimizers import (
@@ -41,7 +41,9 @@ def test_hoadon_thucte_010_extracts_exact_phone_and_tax_id() -> None:
     extractor = RegexBaselineExtractor()
 
     # Trường hợp A: Chạy Tesseract thật trực tiếp trên file ảnh hoadon_thucte_010.jpg
-    img_path = PROJECT_ROOT.parent / "Data_HoaDon_NCKH" / "01_MC_OCR_2021_Chuan_CuocThi" / "images" / "hoadon_thucte_010.jpg"
+    img_path = PROJECT_ROOT / "data" / "01_MC_OCR_2021_Chuan_CuocThi" / "images" / "hoadon_thucte_010.jpg"
+    if not img_path.exists():
+        img_path = PROJECT_ROOT.parent / "Data_HoaDon_NCKH" / "01_MC_OCR_2021_Chuan_CuocThi" / "images" / "hoadon_thucte_010.jpg"
     if img_path.exists():
         tess = get_ocr_engine("tesseract")
         if tess.is_available()[0]:
@@ -152,6 +154,14 @@ def test_delta_rule_memory_matrix_monotonic_loss_decrease() -> None:
     lb, la = mem_left.update(k_t, v_t, eta_t=1.0, left_projection=True)
     assert la < lb
     assert la < 1e-12
+
+    # Kiểm tra OmegaRuleMemoryMatrix (Phương trình 68 - Cửa sổ ngữ cảnh trượt Omega)
+    omega_mem = OmegaRuleMemoryMatrix(dim=dim, eta=0.5, window_size=4, gamma=0.85)
+    w_before, w_after = omega_mem.update(k_t, v_t)
+    assert w_after < w_before
+    pred_v = omega_mem.retrieve_context_vector(k_t)
+    assert pred_v.shape == (dim,)
+    assert float(np.dot(pred_v, v_t)) > 0.4
 
 
 def test_newton_schulz_orthogonalize_and_m3_optimizer() -> None:

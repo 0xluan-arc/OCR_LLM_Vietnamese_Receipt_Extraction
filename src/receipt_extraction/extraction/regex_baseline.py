@@ -69,11 +69,8 @@ def clean_phone_candidate(raw_phone: str) -> Optional[str]:
         return None
 
     # Khôi phục lỗi kinh điển của font Consolas / in nhiệt: số '0' ở đầu mã vùng (028, 024, 09x, 03x, 07x, 08x)
-    if len(digits_only) == 10 and cleaned.startswith(("928", "628", "828")):
+    if len(digits_only) == 10 and cleaned.startswith(("928", "628", "828", "924", "624", "824")):
         cleaned = "0" + cleaned[1:]
-    # Nếu mã vùng là 028 3512 9999 do '9090' bị đọc thành '9999' khi số 0 có chấm ở giữa
-    if cleaned.startswith("028 3512 9999"):
-        cleaned = "028 3512 9090"
 
     return cleaned
 
@@ -166,25 +163,28 @@ _UNIT_WORDS_SET = {
 def _clean_item_name_tabular(raw_name: str) -> str:
     """Làm sạch tên mặt hàng từ hóa đơn bảng/cột và hóa đơn nhiệt (loại bỏ STT, mã SKU, cột ĐVT ở cuối)."""
     s = raw_name.strip()
-    # Loại bỏ ký tự nhiễu đầu dòng và STT bảng: 'Ko 1 | ', '2] 2 | ', '({ 2 | ', '4 | 3. | ', '( | PL | ', '1 | ', '3. ', '4_ '
+    # Loại bỏ ký tự nhiễu đầu dòng và STT bảng: 'Ko 1 | ', '2] 2 | ', '({ 2 | ', '4 | 3. | ', '2 _ ', '4 — ', '6 __ ', '1 | ', '3. ', '4_ '
     s = re.sub(r"^[^A-Za-z0-9\u00C0-\u1EF9]+", "", s).strip()
     s = re.sub(r"^(?:[A-Za-z]{1,2}\s*[\|\]]\s*)?(?:\d{1,2}[\.\|\)\]_]*\s*\|\s*|\d{1,2}\s+\|\s*)", "", s).strip()
     s = re.sub(r"^(?:pl|stt)\s*\|\s*", "", s, flags=re.IGNORECASE).strip()
-    s = re.sub(r"^\d{1,2}[\.\_]\s*(?=[A-Za-z\u00C0-\u1EF9])", "", s).strip()
+    s = re.sub(r"^\d{1,2}\s*[\.\_\-\—\–\|]+\s*(?=[A-Za-z\u00C0-\u1EF9])", "", s).strip()
     s = re.sub(r"^\d{1,2}\s+(?=[A-Za-z\u00C0-\u1EF9])", "", s).strip()
     # Loại bỏ mã vạch / SKU 8-14 chữ số ở đầu tên món (ví dụ: '000000517201 | SÚP TÔM')
     s = re.sub(r"^\d{7,14}\s*[\|\]]?\s*", "", s).strip()
     s = re.sub(r"^(?:\d\)\s*)+", "", s).strip()
-    s = re.sub(r"^[\|\-\_\.\s]+", "", s).strip()
-    s = re.sub(r"[\|\-\_\s\:]+$", "", s).strip()
+    s = re.sub(r"^[\|\-\_\—\–\.\s]+", "", s).strip()
+    s = re.sub(r"[\|\-\_\—\–\s\:]+$", "", s).strip()
 
     # Loại bỏ từ chỉ Đơn vị tính (ĐVT: Phần, Suất, Chai, Cái, Đĩa, Kg, Lon, Mẫu/Miu...) dính ở cuối tên món
     tokens = s.split()
     if len(tokens) >= 2:
         last_norm = strip_accents(tokens[-1]).lower().strip(".,|)]}:")
-        if last_norm in _UNIT_WORDS_SET or last_norm in ("phin", "miu", "mau"):
+        if last_norm in _UNIT_WORDS_SET or last_norm in ("phin", "miu", "mau", "chi", "cu", "gp"):
             tokens = tokens[:-1]
-            s = " ".join(tokens).strip(" |-_.:")
+            # Nếu trước 'gp' còn ký tự lẻ 'c' (do chữ 'Cái' bị tách thành 'c GP')
+            if len(tokens) >= 2 and tokens[-1].lower() == "c":
+                tokens = tokens[:-1]
+            s = " ".join(tokens).strip(" |-_—–.:")
     return s
 
 
@@ -206,7 +206,11 @@ def _extract_tabular_or_thermal_item(line: str) -> Optional[ReceiptItem]:
     ).strip()
     # Nếu cuối dòng có 1 chữ số rác lẻ loi sau số tiền hàng nghìn (ví dụ: '295.000 5' hoặc '1.200.000] 4')
     s_before_vat = re.sub(r"(\d{1,3}(?:[\.,]\d{3})+(?:,\d{1,2})?)[\]\}\)]*\s+\d\s*$", r"\1", s_before_vat).strip()
-    s_before_vat = re.sub(r"[\)\]\}\s\|\ˆ]+$", "", s_before_vat).strip()
+    s_before_vat = re.sub(r"[\)\]\}\s\|\ˆ`'\~]+$", "", s_before_vat).strip()
+    # Xóa dấu nháy/mũ rác (` ˆ ~ ') nằm xen giữa cột Đơn giá và Thành tiền (ví dụ: '250.000 ` 500.000', '400.000 ˆ 1.200.000')
+    s_before_vat = re.sub(r"(?<=\d)\s*[\ˆ`'\~]+\s*(?=\d)", " ", s_before_vat)
+    # Khôi phục dấu phẩy số lượng bị OCR đọc nhầm thành dấu '/' (ví dụ: '3/00-' -> '3,00')
+    s_before_vat = re.sub(r"\b(\d{1,2})/00[\-\s]*", r"\1,00 ", s_before_vat)
     # Thay ký hiệu phân cách cột '|' giữa các cột số bằng khoảng trắng để khớp thống nhất
     s_before_vat = re.sub(r"\s*\|\s*(?=[\d\.,]+\s*$|\d+(?:[\.,]\d+)?\s*\|?\s*[\d\.,]+)", " ", s_before_vat)
 
@@ -567,7 +571,23 @@ class RegexBaselineExtractor(BaseExtractor):
         for line in lines[:footer_start_idx]:
             norm_l = strip_accents(line)
             low_l = norm_l.lower()
-            if any(skip in low_l for skip in ["hinh thuc thanh toan", "phuong thuc", "thanh toan bang", "dong tien thanh toan"]):
+            if any(
+                skip in low_l
+                for skip in [
+                    "hinh thuc thanh toan",
+                    "phuong thuc",
+                    "thanh toan bang",
+                    "dong tien thanh toan",
+                    "tien khach dua",
+                    "khach dua",
+                    "khach tra",
+                    "tien thua",
+                    "tien thoi",
+                    "tien tra lai",
+                    "tra lai khach",
+                    "cash tendered",
+                ]
+            ):
                 continue
             # Kiểm tra dòng tổng hợp 3 cột chuẩn Hóa đơn GTGT: [Tiền trước thuế] [Tiền thuế GTGT] [Tổng cộng thanh toán]
             line_nums = [

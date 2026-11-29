@@ -16,6 +16,7 @@ from fastapi import UploadFile
 from PIL import Image
 
 from receipt_extraction.api.server import (
+    CMS_STORE,
     CMSSaveRequest,
     ExportExcelRequest,
     export_excel,
@@ -109,11 +110,17 @@ def test_api_cms_save_endpoint() -> None:
         ocr_text="Circle K Test Studio 123 Hai Ba Trung SĐT 0901234567 Bánh mì 50000 Tổng 50000",
         source="unit_test_direct",
     )
+    prev_count = len(CMS_STORE.episodes)
     res = save_to_cms(req_payload)
     assert res["success"] is True
     assert res["total_episodes"] >= 1
     assert "matrix_frobenius_norm" in res
     assert "delta_matrix_steps" in res
+    # Dọn dẹp episode test để không làm bẩn file cms_memory_bank.jsonl của người dùng
+    if len(CMS_STORE.episodes) > prev_count:
+        CMS_STORE.episodes = CMS_STORE.episodes[:prev_count]
+        CMS_STORE.persist()
+        CMS_STORE.load()
 
 
 def test_api_export_excel_endpoint() -> None:

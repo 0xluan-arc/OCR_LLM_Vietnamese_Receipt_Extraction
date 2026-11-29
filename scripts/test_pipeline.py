@@ -72,11 +72,13 @@ def run_pipeline_test(engine_name: str = "auto", image_path: str = "data/samples
 
     sample_path = Path(image_path)
     if not sample_path.exists():
-        create_synthetic_receipt_image(sample_path)
-        print(f"[1] Đã tạo ảnh hóa đơn tổng hợp tại: {sample_path}")
+        if image_path == "data/samples/sample_receipt.jpg":
+            create_synthetic_receipt_image(sample_path)
+            print(f"[1] Đã tạo ảnh hóa đơn tổng hợp tại: {sample_path}")
+        else:
+            print(f"❌ Không tìm thấy ảnh hóa đơn tại: {sample_path}")
+            return
     else:
-        # Nếu ảnh mẫu chưa có nội dung đầy đủ, tạo lại cho chuẩn
-        create_synthetic_receipt_image(sample_path)
         print(f"[1] Sử dụng ảnh hóa đơn tại: {sample_path}")
 
     # 2. Kiểm định ảnh đầu vào

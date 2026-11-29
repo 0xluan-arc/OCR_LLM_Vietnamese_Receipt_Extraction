@@ -83,4 +83,8 @@ logs/
 # Agent & Prompt custom configurations
 AGENTS.md
 GEMINI.md
+.agents/
+.ecc/
+ECC/
+
 

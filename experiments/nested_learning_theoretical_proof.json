@@ -1,13 +1,15 @@
 {
   "title": "Nghiên cứu Thực nghiệm Chứng minh Khung lý thuyết Nested Learning (NeurIPS 2025)",
-  "paper_reference": "Behrouz et al., 'Nested Learning: The Illusion of Deep Learning Architecture', NeurIPS 2025",
+  "paper_reference": "Behrouz, A., Razaviyayn, M., Zhong, P., & Mirrokni, V. (2025). 'Nested Learning: The Illusion of Deep Learning Architecture', NeurIPS 2025 (arXiv:2512.24695v1)",
   "experiment_1_memory_capacity_denoising": {
     "num_samples": 30,
     "feature_dim": 128,
     "epochs": 5,
     "final_hebbian_mse": 2.63959,
     "final_delta_mse": 0.283675,
+    "final_omega_mse": 0.265565,
     "mse_reduction_percentage": 89.25,
+    "omega_mse_reduction_percentage": 89.94,
     "history": {
       "hebbian_mse": [
         1.6357952983631252,
@@ -23,6 +25,13 @@
         0.30929628953671245,
         0.28367501338256684
       ],
+      "omega_mse": [
+        0.46761013901786924,
+        0.35698500146489925,
+        0.30240753552755884,
+        0.28048798276357106,
+        0.2655645745616116
+      ],
       "hebbian_frob_norm": [
         2.3384722223863954,
         2.9534245231621106,
@@ -36,6 +45,13 @@
         3.0084493872514364,
         3.3988347576384146,
         3.706011264865888
+      ],
+      "omega_frob_norm": [
+        2.000693347177098,
+        2.8717534447778132,
+        3.433071010934607,
+        3.823825498671216,
+        4.125718538048077
       ]
     },
     "noise_eval_results": [
@@ -44,35 +60,45 @@
         "hebbian_top1_acc": 0.1333,
         "hebbian_top3_acc": 0.3333,
         "delta_top1_acc": 0.6,
-        "delta_top3_acc": 0.7
+        "delta_top3_acc": 0.7,
+        "omega_top1_acc": 0.6,
+        "omega_top3_acc": 0.7
       },
       {
         "noise_sigma": 0.05,
         "hebbian_top1_acc": 0.1556,
         "hebbian_top3_acc": 0.2667,
         "delta_top1_acc": 0.5556,
-        "delta_top3_acc": 0.6667
+        "delta_top3_acc": 0.6667,
+        "omega_top1_acc": 0.5889,
+        "omega_top3_acc": 0.6667
       },
       {
         "noise_sigma": 0.1,
         "hebbian_top1_acc": 0.2222,
         "hebbian_top3_acc": 0.3111,
         "delta_top1_acc": 0.5889,
-        "delta_top3_acc": 0.7
+        "delta_top3_acc": 0.7,
+        "omega_top1_acc": 0.5889,
+        "omega_top3_acc": 0.7
       },
       {
         "noise_sigma": 0.2,
         "hebbian_top1_acc": 0.1889,
         "hebbian_top3_acc": 0.3,
         "delta_top1_acc": 0.5667,
-        "delta_top3_acc": 0.7333
+        "delta_top3_acc": 0.7333,
+        "omega_top1_acc": 0.5778,
+        "omega_top3_acc": 0.7333
       },
       {
         "noise_sigma": 0.3,
         "hebbian_top1_acc": 0.1556,
         "hebbian_top3_acc": 0.2556,
         "delta_top1_acc": 0.5,
-        "delta_top3_acc": 0.6556
+        "delta_top3_acc": 0.6556,
+        "omega_top1_acc": 0.4889,
+        "omega_top3_acc": 0.6556
       }
     ]
   },
@@ -191,36 +217,36 @@
       "MultiScale_Muon_M3": {
         "R_matrix": [
           [
-            0.8,
-            0.4,
-            0.0
+            1.0,
+            0.0,
+            0.2
           ],
           [
-            0.8,
             0.6,
-            0.0
+            0.6,
+            0.4
           ],
           [
             0.8,
             0.2,
-            0.6
+            0.8
           ]
         ],
         "peak_accs": [
-          0.8,
+          1.0,
           0.6,
-          0.6
+          0.8
         ],
         "final_accs": [
           0.8,
           0.2,
-          0.6
+          0.8
         ],
-        "avg_final_acc": 0.5333,
-        "forgetting_task1": 0.0,
+        "avg_final_acc": 0.6,
+        "forgetting_task1": 0.2,
         "forgetting_task2": 0.4,
-        "avg_forgetting": 0.2,
-        "backward_transfer": -0.2
+        "avg_forgetting": 0.3,
+        "backward_transfer": -0.3
       }
     }
   }

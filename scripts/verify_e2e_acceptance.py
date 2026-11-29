@@ -157,11 +157,11 @@ class AcceptanceSuiteRunner:
         print("TEST 3: TRÍCH XUẤT CHÍNH XÁC & VẼ BOUNDING BOX TRÊN hoadon_thucte_010.jpg")
         print("=" * 80)
 
-        # Định vị file ảnh 010
+        # Định vị file ảnh 010 (ưu tiên trong data nội bộ của dự án trước, fallback sang Data_HoaDon_NCKH)
         img_candidates = [
+            PROJECT_ROOT / "data" / "01_MC_OCR_2021_Chuan_CuocThi" / "images" / "hoadon_thucte_010.jpg",
             PROJECT_ROOT.parent / "Data_HoaDon_NCKH" / "01_MC_OCR_2021_Chuan_CuocThi" / "images" / "hoadon_thucte_010.jpg",
-            PROJECT_ROOT.parent / "Data_HoaDon_NCKH" / "03_HoaDon_MoPhong_KiemThu_10Mau" / "10_hoa_don_mo_nhan_quang_cao_cuoi_phieu.jpg",
-            PROJECT_ROOT / "data" / "samples" / "01_sample.jpg",
+            PROJECT_ROOT / "data" / "samples" / "10_hoa_don_mo_nhan_quang_cao_cuoi_phieu.jpg",
         ]
         img_path = next((p for p in img_candidates if p.exists()), None)
         assert img_path is not None, "Không tìm thấy ảnh thực tế hoadon_thucte_010.jpg để kiểm thử"
@@ -307,8 +307,14 @@ class AcceptanceSuiteRunner:
             source="acceptance_test",
         )
 
-        from receipt_extraction.api.server import save_to_cms
+        from receipt_extraction.api.server import CMS_STORE, save_to_cms
+        prev_count = len(CMS_STORE.episodes)
         cms_res = save_to_cms(cms_req)
+        # Khôi phục trạng thái file cms_memory_bank.jsonl để không làm bẩn kho ký ức sau khi test
+        if len(CMS_STORE.episodes) > prev_count:
+            CMS_STORE.episodes = CMS_STORE.episodes[:prev_count]
+            CMS_STORE.persist()
+            CMS_STORE.load()
         print(f"  + Củng cố vào CMS        : {cms_res.get('message')}")
         print(f"  + Sai số trước cập nhật  : {cms_res.get('loss_before'):.6f}")
         print(f"  + Sai số sau cập nhật    : {cms_res.get('loss_after'):.6f}")

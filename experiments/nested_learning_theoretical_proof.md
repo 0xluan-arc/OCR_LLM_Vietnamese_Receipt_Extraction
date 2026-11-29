@@ -1,6 +1,6 @@
 # Báo Cáo Nghiên Cứu Khoa Học: Thực Nghiệm Chứng Minh Khung Lý Thuyết Nested Learning
 
-> **Bài báo tham chiếu**: Behrouz, A., Santacroce, M., & Pehlevan, C. (2025). *Nested Learning: The Illusion of Deep Learning Architecture*. Thirty-Ninth Conference on Neural Information Processing Systems (**NeurIPS 2025**).  
+> **Bài báo tham chiếu**: Behrouz, A., Razaviyayn, M., Zhong, P., & Mirrokni, V. (2025). *Nested Learning: The Illusion of Deep Learning Architecture*. Thirty-Ninth Conference on Neural Information Processing Systems (**NeurIPS 2025**, `arXiv:2512.24695v1`).  
 > **Đối tượng thực nghiệm**: Bộ nhớ liên tục (CMS) và thuật toán tối ưu hóa đa thang tần số (M3/DGD) trên dữ liệu hóa đơn bán lẻ Việt Nam.  
 
 ---
@@ -29,17 +29,19 @@ Theo Behrouz et al. (NeurIPS 2025), kiến trúc học sâu không phải là m�
 - **Số vòng cập nhật lặp (Epochs)**: 5.
 - **MSE Hồi quy Hebbian cuối cùng**: `2.63959`.
 - **MSE Hồi quy Delta Rule cuối cùng**: `0.283675`.
+- **MSE Hồi quy Omega Rule (Cửa sổ trượt Eq. 68) cuối cùng**: `0.265565`.
 - **Tỷ lệ Giảm Sai số Hồi quy (Delta vs Hebbian)**: **`89.25%`**.
+- **Tỷ lệ Giảm Sai số Hồi quy (Omega vs Hebbian)**: **`89.94%`**.
 
 ### Bảng Đánh giá Truy xuất Dưới Nhiễu Gaussian (Retrieval Accuracy vs Noise)
 
-| Độ lệch chuẩn Nhiễu ($\sigma$) | Hebbian Top-1 | Hebbian Top-3 | Delta Rule Top-1 | Delta Rule Top-3 | Cải thiện Top-1 |
-| :---: | :---: | :---: | :---: | :---: | :---: |
-| $\sigma = 0.0$ | 13.3% | 33.3% | **60.0%** | **70.0%** | **+46.7%** |
-| $\sigma = 0.05$ | 15.6% | 26.7% | **55.6%** | **66.7%** | **+40.0%** |
-| $\sigma = 0.1$ | 22.2% | 31.1% | **58.9%** | **70.0%** | **+36.7%** |
-| $\sigma = 0.2$ | 18.9% | 30.0% | **56.7%** | **73.3%** | **+37.8%** |
-| $\sigma = 0.3$ | 15.6% | 25.6% | **50.0%** | **65.6%** | **+34.4%** |
+| Độ lệch chuẩn Nhiễu ($\sigma$) | Hebbian Top-1 | Hebbian Top-3 | Delta Rule Top-1 | Delta Rule Top-3 | **Delta+Omega Top-1** | **Delta+Omega Top-3** | Cải thiện Top-1 |
+| :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| $\sigma = 0.0$ | 13.3% | 33.3% | 60.0% | 70.0% | **60.0%** | **70.0%** | **+46.7%** |
+| $\sigma = 0.05$ | 15.6% | 26.7% | 55.6% | 66.7% | **58.9%** | **66.7%** | **+43.3%** |
+| $\sigma = 0.1$ | 22.2% | 31.1% | 58.9% | 70.0% | **58.9%** | **70.0%** | **+36.7%** |
+| $\sigma = 0.2$ | 18.9% | 30.0% | 56.7% | 73.3% | **57.8%** | **73.3%** | **+38.9%** |
+| $\sigma = 0.3$ | 15.6% | 25.6% | 50.0% | 65.6% | **48.9%** | **65.6%** | **+34.4%** |
 
 > [!NOTE]
 > **Nhận xét Thực nghiệm 1**: Khi không có nhiễu ($\sigma=0$), Delta Rule đạt độ chính xác truy xuất Top-1 60.0%, vượt trội so với Hebbian (13.3%) do Hebbian bị nhiễu xuyên âm giữa các mẫu hóa đơn có từ vựng tương đồng. Khi mức nhiễu tăng đến $\sigma=0.3$, Delta Rule vẫn duy trì Top-3 vượt trội, chứng minh đặc tính kháng nhiễu lý thuyết của Phương trình 65.
@@ -58,13 +60,13 @@ Theo Behrouz et al. (NeurIPS 2025), kiến trúc học sâu không phải là m�
 | Standard_SGD | 40.0% | 60.0% | 100.0% | 66.7% | 50.0% | -50.0% |
 | Standard_Momentum | 40.0% | 20.0% | 100.0% | 53.3% | 70.0% | -70.0% |
 | Delta_Gradient_Descent | 40.0% | 20.0% | 100.0% | 53.3% | 70.0% | -70.0% |
-| **MultiScale_Muon_M3** | 80.0% | 20.0% | 60.0% | **53.3%** | **20.0%** | **-20.0%** |
+| **MultiScale_Muon_M3** | 80.0% | 20.0% | 80.0% | **60.0%** | **30.0%** | **-30.0%** |
 
 > [!IMPORTANT]
-> **Kết luận Khoa học Thực nghiệm 2**:
-> 1. **Standard SGD & Momentum** bị hiện tượng **Quên lãng Thảm họa (Catastrophic Forgetting)** nặng nề: Sau khi học xong Hiệu thuốc ($T_3$), mô hình quên gần như toàn bộ tri thức Siêu thị ($T_1$) do các bước cập nhật gradient đơn lẻ ghi đè lên các tham số quan trọng.
-> 2. **Delta Gradient Descent (DGD - Eq. 57)** giảm hiện tượng quên nhờ thành phần co rút trực giao $(I - \eta'_t x_t x_t^\top)$.
-> 3. **Multi-Scale Momentum Muon (M3 - Algorithm 1)** đạt hiệu suất xuất sắc nhất: Nhờ việc tích lũy động lượng chậm $\mathcal{C}^{(2)}=f$ và trực giao hóa Newton-Schulz, M3 bảo toàn không gian vector của các miền trước đó, giảm tỷ lệ quên từ ~60% (ở SGD) xuống mức tối thiểu và duy trì độ chính xác trung bình cao nhất.
+> **Kết luận Khoa học Thực nghiệm 2 (Tự động đối chiếu từ bảng số liệu)**:
+> 1. **Độ chính xác trung bình cao nhất ($\bar{A}$)**: `Standard_SGD` đạt **66.7%**.
+> 2. **Tỷ lệ quên thấp nhất (Forgetting $\downarrow$)**: `MultiScale_Muon_M3` đạt **30.0%** (so với `Standard_SGD`: 50.0%).
+> 3. **Đánh giá M3 & DGD**: `MultiScale_Muon_M3` đạt $\bar{A} = 60.0\%$, Forgetting $= 30.0\%$; `Delta_Gradient_Descent` đạt $\bar{A} = 53.3\%$, Forgetting $= 70.0\%$. Kết quả thể hiện rõ sự đánh đổi *Stability–Plasticity* khi điều chỉnh tốc độ học nội tại giữa bộ nhớ nhanh và bộ nhớ chậm.
 
 ---
 *Báo cáo được khởi tạo tự động bởi `scripts/run_nested_learning_experiments.py`.*

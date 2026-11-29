@@ -122,10 +122,9 @@
                     <div>
                         <label class="text-slate-400 mb-1 block">OCR Engine:</label>
                         <select id="select-ocr-engine" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white focus:outline-none focus:border-brand-500">
-                            <option value="paddleocr" selected>PaddleOCR + VietOCR (VGG-Seq2Seq)</option>
+                            <option value="tesseract" selected>Tesseract 5 (Tiếng Việt)</option>
+                            <option value="paddleocr">PaddleOCR + VietOCR (VGG-Seq2Seq)</option>
                             <option value="vietocr">VietOCR (vgg_transformer)</option>
-                            <option value="tesseract">Tesseract 5 (Tiếng Việt)</option>
-                            <option value="dummy">Dummy (Kiểm thử tức thì)</option>
                         </select>
                     </div>
                     <div>
@@ -629,10 +628,34 @@
             p.classList.toggle("hidden");
         });
 
+        // Tự động chạy lại trích xuất khi người dùng đổi OCR Engine hoặc Cấp độ KIE trên ảnh đang mở
+        let currentUploadedBlob = null;
+        let currentUploadedName = "upload.jpg";
+
+        document.getElementById("select-ocr-engine").addEventListener("change", (e) => {
+            const labelMap = {
+                "tesseract": "Tesseract 5",
+                "paddleocr": "PaddleOCR + VietOCR",
+                "vietocr": "VietOCR"
+            };
+            document.getElementById("cur-ocr-label").innerText = labelMap[e.target.value] || e.target.value;
+            if (currentUploadedBlob) {
+                runExtraction(currentUploadedBlob, currentUploadedName);
+            }
+        });
+
+        document.getElementById("select-extractor-mode").addEventListener("change", () => {
+            if (currentUploadedBlob) {
+                runExtraction(currentUploadedBlob, currentUploadedName);
+            }
+        });
+
         // Xử lý nạp ảnh từ file máy tính
         document.getElementById("file-input").addEventListener("change", (e) => {
             const file = e.target.files[0];
             if (!file) return;
+            currentUploadedBlob = file;
+            currentUploadedName = file.name;
             const reader = new FileReader();
             reader.onload = (re) => {
                 cleanImageSrc = re.target.result;
@@ -653,6 +676,8 @@
                 const resp = await fetch(`/api/samples/${fn}`);
                 if (!resp.ok) throw new Error("Không thể tải ảnh mẫu");
                 const blob = await resp.blob();
+                currentUploadedBlob = blob;
+                currentUploadedName = fn;
                 cleanImageSrc = URL.createObjectURL(blob);
                 runExtraction(blob, fn);
             } catch (err) {

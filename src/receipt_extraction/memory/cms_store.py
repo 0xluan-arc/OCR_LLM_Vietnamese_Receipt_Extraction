@@ -247,6 +247,115 @@ class HebbianMemoryMatrix:
         return self.M @ k
 
 
+class OmegaRuleMemoryMatrix:
+    r"""Ma trận Bộ nhớ Liên kết Cập nhật theo Quy tắc Omega Cửa sổ Trượt
+    (Omega-Rule Sliding-Window Associative Memory — Phương trình 68, Mục 5,
+    Bài báo "Nested Learning: The Illusion of Deep Learning Architecture", Behrouz et al., NeurIPS 2025):
+
+    Thay vì chỉ tối ưu sai số hồi quy trên một mẫu đơn lẻ $(k_t, v_t)$ tại thời điểm $t$ như Quy tắc Delta,
+    Quy tắc Omega tối ưu đồng thời hàm mục tiêu có trọng số suy giảm $\gamma \in (0, 1]$ trên cửa sổ ngữ cảnh
+    cục bộ gồm $w$ mẫu gần nhất $\mathcal{W}_t = \{(k_i, v_i)\}_{i=\max(1, t-w+1)}^t$:
+
+    $$\mathcal{L}_{\Omega}(M; \mathcal{W}_t) = \frac{1}{2} \sum_{i=\max(1, t-w+1)}^{t} \gamma^{t-i} \|M k_i - v_i\|_2^2$$
+
+    Bước hạ Gradient chính xác trên cửa sổ ngữ cảnh $\mathcal{W}_t$:
+    $$M_t = M_{t-1} \left( I - \eta_t \sum_{i \in \mathcal{W}_t} \bar{\gamma}_i k_i k_i^\top \right) + \eta_t \sum_{i \in \mathcal{W}_t} \bar{\gamma}_i v_i k_i^\top$$
+    trong đó $\bar{\gamma}_i = \frac{\gamma^{t-i}}{\sum_{j \in \mathcal{W}_t} \gamma^{t-j}}$ là trọng số chuẩn hóa trên cửa sổ,
+    giúp khử hoàn toàn hiện tượng giao thoa chéo (crosstalk interference) giữa các hóa đơn liên tiếp trong cùng một chuỗi cửa hàng.
+    """
+
+    def __init__(self, dim: int = 128, eta: float = 0.5, window_size: int = 4, gamma: float = 0.85):
+        if dim <= 0:
+            raise ValueError("Chiều không gian bộ nhớ dim phải > 0.")
+        if not (0.0 < eta <= 1.0):
+            raise ValueError("Hệ số học bộ nhớ eta_t phải nằm trong khoảng (0, 1].")
+        if window_size < 1:
+            raise ValueError("Kích thước cửa sổ Omega window_size phải >= 1.")
+        if not (0.0 < gamma <= 1.0):
+            raise ValueError("Hệ số suy giảm cửa sổ gamma phải nằm trong (0, 1].")
+
+        self.dim = dim
+        self.eta = float(eta)
+        self.window_size = int(window_size)
+        self.gamma = float(gamma)
+        self.M = np.zeros((dim, dim), dtype=np.float64)
+        self._window_buffer: List[Tuple[np.ndarray, np.ndarray]] = []
+        self.step_count: int = 0
+
+    @staticmethod
+    def normalize_l2(vec: np.ndarray) -> np.ndarray:
+        """Chuẩn hóa vector về độ dài đơn vị L2 (||k_t||_2 = 1)."""
+        arr = np.asarray(vec, dtype=np.float64).reshape(-1)
+        norm = float(np.linalg.norm(arr, ord=2))
+        if norm < 1e-12:
+            out = np.zeros_like(arr)
+            out[0] = 1.0
+            return out
+        return arr / norm
+
+    def regression_loss(self, k_t: np.ndarray, v_t: np.ndarray) -> float:
+        r"""Tính sai số hồi quy tức thời $\|M_t k_t - v_t\|_2^2$."""
+        k = self.normalize_l2(k_t)
+        v = np.asarray(v_t, dtype=np.float64).reshape(-1)
+        diff = (self.M @ k) - v
+        return float(np.dot(diff, diff))
+
+    def window_regression_loss(self) -> float:
+        r"""Tính tổng sai số hồi quy có trọng số trên toàn bộ cửa sổ ngữ cảnh hiện tại $\mathcal{L}_{\Omega}(M; \mathcal{W}_t)$."""
+        if not self._window_buffer:
+            return 0.0
+        n = len(self._window_buffer)
+        raw_weights = [self.gamma ** (n - 1 - idx) for idx in range(n)]
+        w_sum = sum(raw_weights)
+        total_loss = 0.0
+        for (k_i, v_i), w_i in zip(self._window_buffer, raw_weights):
+            diff = (self.M @ k_i) - v_i
+            total_loss += (w_i / w_sum) * float(np.dot(diff, diff))
+        return total_loss
+
+    def update(
+        self,
+        k_t: np.ndarray,
+        v_t: np.ndarray,
+        eta_t: Optional[float] = None,
+    ) -> Tuple[float, float]:
+        r"""Cập nhật ma trận bộ nhớ $M_t$ theo Quy tắc Omega trên cửa sổ trượt $\mathcal{W}_t$.
+        Trả về `(window_loss_before, window_loss_after)`.
+        """
+        eta = float(eta_t if eta_t is not None else self.eta)
+        k = self.normalize_l2(k_t)
+        v = np.asarray(v_t, dtype=np.float64).reshape(-1)
+
+        self._window_buffer.append((k, v))
+        if len(self._window_buffer) > self.window_size:
+            self._window_buffer = self._window_buffer[-self.window_size :]
+
+        loss_before = self.window_regression_loss()
+
+        n = len(self._window_buffer)
+        raw_weights = [self.gamma ** (n - 1 - idx) for idx in range(n)]
+        w_sum = sum(raw_weights)
+        norm_weights = [w / w_sum for w in raw_weights]
+
+        gram_kk = np.zeros((self.dim, self.dim), dtype=np.float64)
+        cross_vk = np.zeros((self.dim, self.dim), dtype=np.float64)
+        for (k_i, v_i), w_bar in zip(self._window_buffer, norm_weights):
+            gram_kk += w_bar * np.outer(k_i, k_i)
+            cross_vk += w_bar * np.outer(v_i, k_i)
+
+        eye = np.eye(self.dim, dtype=np.float64)
+        self.M = self.M @ (eye - eta * gram_kk) + eta * cross_vk
+        self.step_count += 1
+
+        loss_after = self.window_regression_loss()
+        return loss_before, loss_after
+
+    def retrieve_context_vector(self, query_k: np.ndarray) -> np.ndarray:
+        r"""Truy xuất vector giá trị dự đoán $\hat{v} = M_t k_q$ từ ma trận bộ nhớ Omega Rule."""
+        k = self.normalize_l2(query_k)
+        return self.M @ k
+
+
 @dataclass
 class MemoryEpisode:
     """Một tập hợp ký ức (Episode) gồm văn bản OCR và nhãn cấu trúc tương ứng."""

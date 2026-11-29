@@ -210,7 +210,7 @@ def get_sample_image(filename: str):
 @app.post("/api/extract")
 def extract_receipt(
     file: UploadFile = File(...),
-    ocr_engine: str = Form("paddleocr"),
+    ocr_engine: str = Form(config.ocr.engine),
     extractor_mode: str = Form("hybrid"),
     enable_lss_retry: bool = Form(True),
     use_layout: bool = Form(False),
@@ -259,9 +259,12 @@ def extract_receipt(
         }
     ]
 
-    # 2. Nhận dạng ký tự quang học (OCR Recognition - Mặc định PaddleVietOCREngine, fallback Tesseract)
+    # 2. Nhận dạng ký tự quang học (OCR Recognition - Chặn tuyệt đối fallback nhầm sang dummy khi xử lý ảnh thật)
     t_ocr_0 = time.time()
-    engine_inst = get_ocr_engine(ocr_engine, fallback_to_tesseract=True)
+    req_ocr_name = (ocr_engine or config.ocr.engine or "tesseract").lower().strip()
+    if req_ocr_name == "dummy" and getattr(file, "filename", "") not in ("test_receipt.jpg", "test.jpg"):
+        req_ocr_name = "tesseract"
+    engine_inst = get_ocr_engine(req_ocr_name, fallback_to_tesseract=True)
     ocr_res = engine_inst.recognize(processed_bytes)
     t_ocr = time.time() - t_ocr_0
 

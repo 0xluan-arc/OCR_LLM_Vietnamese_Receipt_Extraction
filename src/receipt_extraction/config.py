@@ -102,9 +102,9 @@ class OCRSettings:
 
 @dataclass
 class LLMSettings:
-    """Cấu hình cho LLM Extractor (Mặc định: mô hình QLoRA đã đóng gói 'qwen25-receipt-vn')."""
-    provider: str = field(default_factory=lambda: os.getenv("LLM_PROVIDER", "none").lower())
-    model: str = field(default_factory=lambda: os.getenv("LLM_MODEL", "qwen25-receipt-vn"))
+    """Cấu hình cho LLM Extractor (Mặc định: qwen2.5:1.5b-instruct trên Ollama cục bộ)."""
+    provider: str = field(default_factory=lambda: os.getenv("LLM_PROVIDER", "ollama").lower())
+    model: str = field(default_factory=lambda: os.getenv("LLM_MODEL", "qwen2.5:1.5b-instruct"))
     api_key: Optional[str] = field(default_factory=lambda: os.getenv("LLM_API_KEY"))
     base_url: str = field(default_factory=lambda: os.getenv("LLM_BASE_URL", "http://localhost:11434/v1"))
     timeout_sec: int = field(default_factory=lambda: get_env_int("LLM_TIMEOUT_SEC", 180))

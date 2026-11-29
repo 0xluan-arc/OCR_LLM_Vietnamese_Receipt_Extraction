@@ -37,26 +37,29 @@ class LLMNotConfiguredError(Exception):
     pass
 
 
-RECEIPT_EXTRACTION_SYSTEM_PROMPT = """Bạn là trợ lý AI Document AI chuyên gia về hóa đơn bán lẻ Việt Nam.
-Nhiệm vụ: Nhận văn bản OCR và trích xuất đúng 12 trường JSON:
+RECEIPT_EXTRACTION_SYSTEM_PROMPT = """Bạn là bộ trích xuất JSON chính xác tuyệt đối cho hóa đơn bán lẻ và hóa đơn GTGT Việt Nam.
+Chỉ trích xuất thông tin CÓ THẬT trong văn bản OCR đầu vào thành DUY NHẤT 1 object JSON với đúng 12 khóa sau:
 {
-  "seller_name": "Tên cửa hàng hoặc null",
-  "seller_address": "Địa chỉ hoặc null",
-  "seller_phone": "Số điện thoại cửa hàng hoặc null",
-  "tax_id": "Mã số thuế hoặc null",
-  "invoice_number": "Số hóa đơn/phiếu hoặc null",
-  "timestamp": "dd/mm/yyyy hh:mm:ss hoặc dd/mm/yyyy hoặc null",
-  "items": [{"item_name": "Tên món", "quantity": 1.0, "unit_price": 25000, "total_price": 25000}],
-  "subtotal": 100000,
-  "discount": null,
-  "vat_amount": null,
-  "total_cost": 100000,
-  "payment_method": "Tiền mặt hoặc null"
+  "seller_name": string hoặc null,
+  "seller_address": string hoặc null,
+  "seller_phone": string hoặc null,
+  "tax_id": string hoặc null,
+  "invoice_number": string hoặc null,
+  "timestamp": string hoặc null,
+  "items": [{"item_name": string, "quantity": float, "unit_price": int hoặc null, "total_price": int hoặc null}],
+  "subtotal": int hoặc null,
+  "discount": int hoặc null,
+  "vat_amount": int hoặc null,
+  "total_cost": int hoặc null,
+  "payment_method": string hoặc null
 }
-Quy tắc:
-1. Tất cả số tiền phải là số nguyên dương VND (ví dụ: '25k' -> 25000).
-2. Ràng buộc kế toán: subtotal - (discount or 0) + (vat_amount or 0) xấp xỉ bằng total_cost.
-3. Chỉ trả về 1 object JSON hợp lệ duy nhất, không thêm giải thích hay ký tự markdown ngoài json.
+Quy tắc BẮT BUỘC:
+1. CẤM TUYỆT ĐỐI tự bịa hoặc điền dữ liệu mẫu giả (KHÔNG điền "Điện Máy Xanh", "123 Đường...", "0987654321", "00123456789", "INV-123456789", hay chép lại mô tả kiểu dữ liệu). Không thấy trong văn bản OCR -> trả về null.
+2. Mọi số tiền phải là số nguyên dương VNĐ (ví dụ '25k' -> 25000, '154.500' -> 154500).
+3. Phân biệt rõ 'total_cost' (Tổng cộng tiền thanh toán / Phải trả) với 'Tiền khách đưa' và 'Tiền thừa'.
+4. Với hóa đơn GTGT nhiều dòng hàng, lấy dòng TỔNG CỘNG cuối bảng cho subtotal / vat_amount / total_cost, không lấy nhầm tiền của 1 mặt hàng đơn lẻ.
+5. Kiểm tra ràng buộc kế toán: subtotal - (discount or 0) + (vat_amount or 0) == total_cost.
+6. Chỉ xuất duy nhất 1 JSON object hợp lệ, không thêm lời giải thích.
 """
 
 

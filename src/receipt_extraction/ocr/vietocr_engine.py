@@ -405,6 +405,19 @@ def _resolve_local_vietocr_weights(model_name: str) -> Optional[Path]:
     return None
 
 
+def _warn_tesseract_fallback(engine_name: str, reason: str) -> None:
+    """In cảnh báo đỏ rõ ràng ra stderr khi VietOCR/PaddleOCR buộc phải fallback về Tesseract (cấm fallback âm thầm)."""
+    red = "\033[91m"
+    bold = "\033[1m"
+    reset = "\033[0m"
+    msg = (
+        f"{red}{bold}[CẢNH BÁO NGHIÊM TRỌNG - OCR FALLBACK]{reset} "
+        f"{red}Engine '{engine_name}' KHÔNG thể chạy mô hình gốc ({reason}) "
+        f"-> Đang FALLBACK về Tesseract OCR! Kết quả CER/WER sẽ bị suy giảm và KHÔNG đại diện cho {engine_name}.{reset}"
+    )
+    print(msg, file=sys.stderr, flush=True)
+
+
 class VietOCREngine(BaseOCREngine):
     """Adapter nhận dạng văn bản tiếng Việt bằng mô hình VietOCR (vgg_seq2seq / vgg_transformer).
 
@@ -492,14 +505,19 @@ class VietOCREngine(BaseOCREngine):
             if local_w is not None:
                 cfg_dict["weights"] = str(local_w)
             else:
-                # Nếu chưa có file .pth trên ổ cứng, tránh gọi tải mạng bị treo trong sandbox
+                # Nếu chưa có file .pth trên ổ cứng, cảnh báo đỏ tường minh thay vì fallback âm thầm
+                _warn_tesseract_fallback(
+                    self.name,
+                    f"Không tìm thấy trọng số cục bộ {self.model_name}.pth tại D:\\NCKH\\VietOCR_Weights",
+                )
                 self._predictor_failed = True
                 return None
 
             cfg = Cfg(cfg_dict)
             self._predictor = Predictor(cfg)
             return self._predictor
-        except Exception:
+        except Exception as exc:
+            _warn_tesseract_fallback(self.name, f"Lỗi khởi tạo VietOCR Predictor: {exc}")
             self._predictor_failed = True
             return None
 
@@ -683,7 +701,11 @@ class VietOCREngine(BaseOCREngine):
                     processing_time_sec=round(elapsed, 4),
                 )
 
-            # Nếu chưa tải trọng số .pth ngoại tuyến, sử dụng quy trình nhận dạng dòng 2 giai đoạn kết hợp lọc nhiễu
+            # Nếu chưa tải trọng số .pth ngoại tuyến, cảnh báo đỏ và dùng quy trình fallback Tesseract 2 giai đoạn
+            _warn_tesseract_fallback(
+                self.name,
+                f"Chưa nạp được trọng số {self.model_name}.pth (fallback sang _recognize_hybrid_two_stage / Tesseract)",
+            )
             return self._recognize_hybrid_two_stage(pil_img, t0)
         except Exception as exc:
             return OCRResult(
@@ -913,9 +935,13 @@ class PaddleVietOCREngine(VietOCREngine):
                             raw_text=raw_text,
                             processing_time_sec=round(elapsed, 4),
                         )
-                except Exception:
-                    pass
+                except Exception as exc:
+                    _warn_tesseract_fallback(self.name, f"PaddleOCR gặp lỗi thực thi ({exc})")
 
+            _warn_tesseract_fallback(
+                self.name,
+                "Thiếu cả trọng số VietOCR (.pth) lẫn PaddleOCR khả dụng (fallback sang Tesseract 2 giai đoạn)",
+            )
             return self._recognize_hybrid_two_stage(pil_img, t0)
         except Exception as exc:
             return OCRResult(

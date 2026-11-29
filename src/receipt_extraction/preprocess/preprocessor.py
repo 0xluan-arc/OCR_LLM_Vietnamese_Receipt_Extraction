@@ -19,12 +19,63 @@ class PreprocessOptions:
     enhance_contrast: bool = True
     adaptive_threshold: bool = False
     deskew: bool = False
+    auto_orient_90: bool = True
     crop_receipt: bool = False
     remove_shadows: bool = False
     illumination_compensation: bool = False
     clahe_clip_limit: float = 2.0
     min_dimension: Optional[int] = 800
     max_dimension: Optional[int] = 1800
+
+
+def _decode_image_with_exif(image_input: Union[str, Path, bytes]) -> Optional["np.ndarray"]:
+    """Đọc ảnh và tự động xoay đúng chiều theo EXIF Orientation (khắc phục lỗi ảnh chụp điện thoại bị xoay 90/180/270 độ)."""
+    try:
+        import io
+        from PIL import Image, ImageOps
+
+        if isinstance(image_input, (str, Path)):
+            pil_img = Image.open(str(image_input))
+        else:
+            pil_img = Image.open(io.BytesIO(image_input))
+        pil_img = ImageOps.exif_transpose(pil_img).convert("RGB")
+        rgb = np.asarray(pil_img)
+        return cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
+    except Exception:
+        if isinstance(image_input, (str, Path)):
+            return cv2.imread(str(image_input))
+        nparr = np.frombuffer(image_input, np.uint8)
+        return cv2.imdecode(nparr, cv2.IMREAD_COLOR)
+
+
+def auto_orient_coarse_90(img: "np.ndarray") -> Tuple["np.ndarray", int]:
+    """Phát hiện ảnh hóa đơn bị chụp nằm ngang (xoay 90 độ) bằng so sánh năng lượng biên ngang vs dọc.
+
+    Chỉ xoay 90 độ khi ảnh có tỷ lệ ngang rõ rệt (w > 1.25 * h) VÀ các dòng văn bản chạy theo chiều dọc
+    (năng lượng chiếu dọc lớn hơn rõ rệt năng lượng chiếu ngang).
+    """
+    if not CV2_AVAILABLE:
+        return img, 0
+    h, w = img.shape[:2]
+    if w <= int(1.25 * h) or min(h, w) < 120:
+        return img, 0
+
+    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) if len(img.shape) == 3 else img
+    # Thu nhỏ để tính nhanh và kháng nhiễu
+    scale = min(1.0, 400.0 / float(max(h, w)))
+    small = cv2.resize(gray, (max(32, int(w * scale)), max(32, int(h * scale))), interpolation=cv2.INTER_AREA)
+    gx = cv2.Sobel(small, cv2.CV_32F, 1, 0, ksize=3)
+    gy = cv2.Sobel(small, cv2.CV_32F, 0, 1, ksize=3)
+
+    # Văn bản nằm ngang có nhiều nét biên dọc (|gx|) nhưng phương sai chiếu theo hàng (row projection) lớn hơn cột
+    bin_inv = cv2.threshold(small, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)[1]
+    row_var = float(np.var(np.mean(bin_inv, axis=1)))
+    col_var = float(np.var(np.mean(bin_inv, axis=0)))
+
+    # Nếu phương sai theo cột vượt trội so với theo hàng (> 1.6x), dòng chữ đang chạy dọc -> xoay 90 độ
+    if col_var > 1.6 * max(row_var, 1e-6) and float(np.mean(np.abs(gy))) > 1.05 * float(np.mean(np.abs(gx))):
+        return cv2.rotate(img, cv2.ROTATE_90_CLOCKWISE), 90
+    return img, 0
 
 
 def detect_and_crop_receipt(img: "np.ndarray") -> Tuple["np.ndarray", bool, Tuple[int, int, int, int]]:
@@ -262,12 +313,11 @@ def preprocess_receipt_image(
     img: Optional[np.ndarray] = None
 
     if isinstance(image_input, (str, Path)):
-        img = cv2.imread(str(image_input))
+        img = _decode_image_with_exif(image_input)
         if img is None:
             return None, {}, f"Không thể đọc ảnh từ đường dẫn: {image_input}"
     elif isinstance(image_input, bytes):
-        nparr = np.frombuffer(image_input, np.uint8)
-        img = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
+        img = _decode_image_with_exif(image_input)
         if img is None:
             return None, {}, "Không thể giải mã dữ liệu bytes thành ảnh OpenCV."
     elif isinstance(image_input, np.ndarray):
@@ -277,6 +327,14 @@ def preprocess_receipt_image(
 
     h, w = img.shape[:2]
     meta["original_size"] = (w, h)
+
+    # 0. Tự động xoay 90 độ nếu hóa đơn bị chụp nằm ngang (khắc phục lỗi CER 100% trên ảnh xoay)
+    if opts.auto_orient_90:
+        img, rot90 = auto_orient_coarse_90(img)
+        if rot90 != 0:
+            meta["applied_transforms"].append(f"auto_orient_{rot90}deg")
+            meta["coarse_rotation_deg"] = rot90
+            h, w = img.shape[:2]
 
     # 1. Tự động phát hiện và cắt bỏ vùng mặt bàn/nền xung quanh hóa đơn
     if opts.crop_receipt:
