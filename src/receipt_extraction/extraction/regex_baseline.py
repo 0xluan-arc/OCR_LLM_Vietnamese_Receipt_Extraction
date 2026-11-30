@@ -209,10 +209,32 @@ def _extract_tabular_or_thermal_item(line: str) -> Optional[ReceiptItem]:
     s_before_vat = re.sub(r"[\)\]\}\s\|\ˆ`'\~]+$", "", s_before_vat).strip()
     # Xóa dấu nháy/mũ rác (` ˆ ~ ') nằm xen giữa cột Đơn giá và Thành tiền (ví dụ: '250.000 ` 500.000', '400.000 ˆ 1.200.000')
     s_before_vat = re.sub(r"(?<=\d)\s*[\ˆ`'\~]+\s*(?=\d)", " ", s_before_vat)
+    # Khôi phục dấu phẩy phân cách hàng nghìn bị OCR đọc nhầm thành dấu '/' (ví dụ: '2,356/649' -> '2,356,649', '28,554,364/731' -> '28,554,364,731')
+    s_before_vat = re.sub(r"(?<=\d)/(?=\d{3}\b)", ",", s_before_vat)
     # Khôi phục dấu phẩy số lượng bị OCR đọc nhầm thành dấu '/' (ví dụ: '3/00-' -> '3,00')
     s_before_vat = re.sub(r"\b(\d{1,2})/00[\-\s]*", r"\1,00 ", s_before_vat)
     # Thay ký hiệu phân cách cột '|' giữa các cột số bằng khoảng trắng để khớp thống nhất
     s_before_vat = re.sub(r"\s*\|\s*(?=[\d\.,]+\s*$|\d+(?:[\.,]\d+)?\s*\|?\s*[\d\.,]+)", " ", s_before_vat)
+
+    # Bước 2.5: Hỗ trợ bảng Purchase Note / ERP nhiều cột:
+    # [Article ID] [Desc] [OU Type] [LV] [SKU/OU] [OU Qty] [Free Qty] [Net Purchase Price] [Unit (1-3 ký tự, kể cả '%', '[_')] [Total Net Purchase Price]
+    m_erp = re.match(
+        r"^(\d{2,12})[\.\s]+([A-Za-z0-9\u00C0-\u1EF9\.\>\]\_]{1,4}\s+[A-Za-z0-9\u00C0-\u1EF9\.\>\]\_]{1,4})\s+\d+\s+\d+\s+(\d+)\s+\d+\s+[\_\s]*([\d\.,/]+)\s+[^\s]{1,3}(?:\s+[\—\-\|\_\[])?\s*([\d\.,/]+)$",
+        s.strip(" |}]"),
+    )
+    if m_erp:
+        art_id, desc_tokens, ou_qty_str, net_price_str, tot_price_str = m_erp.groups()
+        q_erp = float(ou_qty_str)
+        u_erp = parse_currency(net_price_str.replace("/", ","))
+        t_erp = parse_currency(tot_price_str.replace("/", ","))
+        if u_erp is not None and t_erp is not None and q_erp > 0:
+            clean_desc = re.sub(r"\s+", " ", desc_tokens).strip()
+            return ReceiptItem(
+                item_name=f"Article {art_id} ({clean_desc})",
+                quantity=q_erp,
+                unit_price=u_erp,
+                total_price=t_erp,
+            )
 
     # Bước 3: Thử khớp mẫu chuẩn: [Tên + ĐVT] [Số lượng (có thể có ,00 hoặc ;]} )] [Đơn giá] [Thành tiền]
     m_std = re.match(
@@ -342,8 +364,21 @@ class RegexBaselineExtractor(BaseExtractor):
                 m_ent = entity_anchor_re.search(nl)
                 if m_ent:
                     cand = line[m_ent.start(1) :].strip(" |:.-_()")
-                    # Cắt bỏ tiêu đề "HÓA ĐƠN Ký hiệu..." nếu bị dính ở cuối dòng
+                    # Cắt bỏ tiêu đề "HÓA ĐƠN Ký hiệu..." hoặc dòng gộp 4 cột của bảng Purchase Note
                     cand = re.split(r"\s+(?:HOA\s*DON|HÓA\s*ĐƠN|Ky\s*hieu|Ký\s*hiệu|Mau\s*so|Mẫu\s*số)", cand, flags=re.IGNORECASE)[0].strip(" |:.-_()")
+                    # Nếu là dòng 4 cột của bảng Purchase Note (có nhiều cụm Công ty / Doanh nghiệp trên cùng 1 dòng) -> lấy toàn bộ dòng từ đầu
+                    if len(re.findall(r"(?:công\s*ty|cong\s*ty|céng\s*ty|doanh\s*nghiệp)", line, flags=re.IGNORECASE)) >= 2:
+                        full_l = line.strip(" |:.-_()")
+                        m_first_co = re.match(
+                            r"^(.+?(?:Công\s*ty\s*(?:Cổ\s*phần|TNHH(?:\s*MTV)?|Hợp\s*danh|CỔ)|Doanh\s*nghiệp\s*tư\s*nhân|Tập\s*Đoàn))\s+",
+                            full_l,
+                            flags=re.IGNORECASE,
+                        )
+                        if m_first_co:
+                            first_co = m_first_co.group(1).strip()
+                            if first_co.endswith("CỔ"):
+                                first_co += " Phần"
+                            cand = first_co
                     if len(cand) >= 3:
                         data.seller_name = cand
                         evidence["seller_name"] = True
@@ -422,7 +457,7 @@ class RegexBaselineExtractor(BaseExtractor):
                         evidence["seller_phone"] = True
                         break
 
-        # 3. Trích xuất Mã số thuế đơn vị bán (ưu tiên vùng trước Người mua, hỗ trợ "(Tax code)" và khoảng trắng rời)
+        # 3. Trích xuất Mã số thuế đơn vị bán (ưu tiên vùng trước Người mua, hỗ trợ "(Tax code)", khoảng trắng rời và bảng Supplier Code)
         tax_labeled_pattern = re.compile(
             r"(?:m\s*[\.\-_]*\s*s\s*[\.\-_]*\s*t|ma\s*s[o0eé]\s*thue|s[o0]\s*thue|tax\s*(?:id|code)?)(?:\s*\(tax\s*code\))?\s*[:\.\-]?\s*([0-9@OQlIsSB\-\s]{10,22})",
             re.IGNORECASE,
@@ -436,6 +471,38 @@ class RegexBaselineExtractor(BaseExtractor):
                     data.tax_id = tax_clean
                     evidence["tax_id"] = True
                     break
+
+        # 3b. Hỗ trợ bảng tiêu đề Purchase Note ngang:
+        # Dòng 1: "OrderNo OrderDate Supplier Code Com.Contract Ad.Ch"
+        # Dòng 2: "46619025 _ 14/07/1976 5778772 R0490117 1"
+        for idx_hdr, line_hdr in enumerate(lines[:6]):
+            nl_hdr = strip_accents(line_hdr).lower()
+            if "order" in nl_hdr and "supplier" in nl_hdr and idx_hdr + 1 < len(lines):
+                val_line = lines[idx_hdr + 1].strip()
+                m_pn = re.search(
+                    r"^(\d{4,12})\s*[\_\-\|]*\s*(\d{1,2}/\d{1,2}/\d{4})\s+(\d{3,12})\b",
+                    val_line,
+                )
+                if m_pn:
+                    if not data.invoice_number:
+                        data.invoice_number = m_pn.group(1).strip()
+                        evidence["invoice_number"] = True
+                    if not data.timestamp:
+                        data.timestamp = m_pn.group(2).strip()
+                        evidence["timestamp"] = True
+                    if not data.tax_id:
+                        data.tax_id = m_pn.group(3).strip()
+                        evidence["tax_id"] = True
+                # Trích xuất địa chỉ cột đầu tiên của bảng Ordered By / Delivered To
+                for idx_ob in range(idx_hdr + 2, min(len(lines), idx_hdr + 10)):
+                    l_ob = lines[idx_ob].strip()
+                    if re.match(r"^\d{1,4}\s+[A-Za-zĐ\u00C0-\u1EF9]+,", l_ob):
+                        addr_parts = re.split(r"\s+(?=\d{1,4}\s+(?:Hẻm|Hem|Ngõ|Ngo|Đường|Duong|Lang|Làng|Phố|Pho)\b)", l_ob)
+                        if addr_parts and len(addr_parts[0].strip(" ,")) >= 6 and not data.seller_address:
+                            data.seller_address = addr_parts[0].strip(" ,")
+                            evidence["seller_address"] = True
+                        break
+                break
 
         # 4. Trích xuất Số hóa đơn (hỗ trợ cả So HD, So phieu, Ma GD, So ban VÀ "Số (No.): 00000229", "Số: 00000813")
         inv_pattern = re.compile(
@@ -498,15 +565,15 @@ class RegexBaselineExtractor(BaseExtractor):
                     evidence["timestamp"] = True
                     break
 
-        # 6. Trích xuất Tạm tính (Subtotal)
+        # 6. Trích xuất Tạm tính (Subtotal - hỗ trợ cả TOTAL BF.TAX trên Purchase Note)
         subtotal_pattern = re.compile(
-            r"(?:tam\s*tinh|cong\s*tien\s*hang|tien\s*hang|subtotal|subttl)[^:\d\n]*[:\.]?\s*([\-]?[\d\.,@OQlI]+(?:\s*[dDkKvVnN])?)",
+            r"(?:tam\s*tinh|cong\s*tien\s*hang|tien\s*hang|subtotal|subttl|total\s*bf\.?\s*tax)[^:\d\n]*[:\.]?\s*([\-]?[\d\.,/@OQlI]+(?:\s*[dDkKvVnN])?)",
             re.IGNORECASE,
         )
         for line in lines:
             m = subtotal_pattern.search(strip_accents(line))
             if m:
-                val = parse_currency(m.group(1))
+                val = parse_currency(m.group(1).replace("/", ","))
                 if val is not None and val > 0:
                     data.subtotal = val
                     evidence["subtotal"] = True
@@ -540,32 +607,33 @@ class RegexBaselineExtractor(BaseExtractor):
                     evidence["discount"] = True
                     break
 
-        # 8. Trích xuất VAT (tránh nhầm "(VAT INVOICE) Số (No.): 00000229")
+        # 8. Trích xuất VAT (tránh nhầm "(VAT INVOICE) Số (No.): 00000229", ưu tiên TOTAL VAT nếu có nhiều dòng VAT 5%/8%/10%)
         vat_pattern = re.compile(
-            r"(?:thue\s*vat|thue\s*gtgt|tien\s*thue|\bvat\b|\btax\b|\bpb1\b)(?:\s*\(?\s*\d+(?:[\.,]\d+)?\s*%\s*\)?)?\s*[:\.]?\s*([\-]?[\d\.,@OQlI]+(?:\s*[dDkKvVnN])?)",
+            r"(?:total\s*vat|thue\s*vat|thue\s*gtgt|tien\s*thue|\bvat\b|\btax\b|\bpb1\b)(?:\s*\(?\s*\d+(?:[\.,]\d+)?\s*%\s*\)?)?\s*[:\.]?\s*([\-]?[\d\.,/@OQlI]+(?:\s*[dDkKvVnN])?)",
             re.IGNORECASE,
         )
         for line in lines[:footer_start_idx]:
             nl = strip_accents(line)
-            if any(skip in nl.lower() for skip in ["vat invoice", "so (no", "ky hieu", "ma so thue", "tax code", "vat rate)"]):
+            if any(skip in nl.lower() for skip in ["vat invoice", "so (no", "ky hieu", "ma so thue", "tax code", "vat rate)", "bf.tax", "bftax", "af.tax", "aftax"]):
                 continue
             m = vat_pattern.search(nl)
             if m:
-                val = parse_currency(m.group(1))
+                val = parse_currency(m.group(1).replace("/", ","))
                 if val is not None and val >= 100:
                     data.vat_amount = val
                     evidence["vat_amount"] = True
-                    break
+                    if "total vat" in nl.lower():
+                        break
 
         # 9. Trích xuất Tổng tiền thanh toán (TOTAL) & Dòng tổng hợp 3 cột GTGT (Subtotal + VAT = Total)
         if self.allow_advanced_multiline:
             total_pattern = re.compile(
-                r"(?:tong\s*cong\s*tien\s*thanh\s*toan|tong\s*cong\s*phai\s*thanh\s*toan|cong\s*tien\s*thanh\s*toan|cong\s*tien\s*ban\s*hang(?:\s*hoa)?(?:,\s*dich\s*vu)?|tong\s*thanh\s*toan|tong\s*cong|tong\s*tien|thanh\s*toan|phai\s*tra|phai\s*tt|phai\s*thu|\btc\b|total)[^:\d\n]*[:\.]?\s*([\-]?[\d\.,@OQlI]+(?:\s*[dDkKvVnN])?)",
+                r"(?:tong\s*cong\s*tien\s*thanh\s*toan|tong\s*cong\s*phai\s*thanh\s*toan|cong\s*tien\s*thanh\s*toan|cong\s*tien\s*ban\s*hang(?:\s*hoa)?(?:,\s*dich\s*vu)?|tong\s*thanh\s*toan|tong\s*cong|tong\s*tien|thanh\s*toan|phai\s*tra|phai\s*tt|phai\s*thu|\btc\b|total\s*af\.?\s*tax|total\s*bf\.?\s*tax|total)[^:\d\n]*[:\.]?\s*([\-]?[\d\.,/@OQlI]+(?:\s*[dDkKvVnN])?)",
                 re.IGNORECASE,
             )
         else:
             total_pattern = re.compile(
-                r"(?:tong\s*cong\s*tien\s*thanh\s*toan|tong\s*cong\s*phai\s*thanh\s*toan|cong\s*tien\s*thanh\s*toan|cong\s*tien\s*ban\s*hang(?:\s*hoa)?(?:,\s*dich\s*vu)?|tong\s*thanh\s*toan|tong\s*cong|tong\s*tien|thanh\s*toan|phai\s*thu|total)[^:\d\n]*[:\.]?\s*([\-]?[\d\.,@OQlI]+(?:\s*[dDkKvVnN])?)",
+                r"(?:tong\s*cong\s*tien\s*thanh\s*toan|tong\s*cong\s*phai\s*thanh\s*toan|cong\s*tien\s*thanh\s*toan|cong\s*tien\s*ban\s*hang(?:\s*hoa)?(?:,\s*dich\s*vu)?|tong\s*thanh\s*toan|tong\s*cong|tong\s*tien|thanh\s*toan|phai\s*thu|total\s*af\.?\s*tax|total\s*bf\.?\s*tax|total)[^:\d\n]*[:\.]?\s*([\-]?[\d\.,/@OQlI]+(?:\s*[dDkKvVnN])?)",
                 re.IGNORECASE,
             )
         for line in lines[:footer_start_idx]:
@@ -586,6 +654,9 @@ class RegexBaselineExtractor(BaseExtractor):
                     "tien tra lai",
                     "tra lai khach",
                     "cash tendered",
+                    "total vat",
+                    "total qty",
+                    "total net",
                 ]
             ):
                 continue
@@ -610,7 +681,7 @@ class RegexBaselineExtractor(BaseExtractor):
 
             m = total_pattern.search(norm_l)
             if m:
-                val = parse_currency(m.group(1))
+                val = parse_currency(m.group(1).replace("/", ","))
                 if val is not None and val > 0:
                     data.total_cost = val
                     evidence["total_cost"] = True

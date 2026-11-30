@@ -133,9 +133,12 @@ class HybridNestedExtractor(BaseExtractor):
             and regex_data.total_cost > 0
             and len(regex_data.items) > 0
         )
+        is_erp_purchase_note = any(
+            (it.item_name or "").startswith("Article ") for it in regex_data.items
+        )
 
-        # Bước 2: Điều kiện giữ lại Fast Path (Nghiêm ngặt: Không có lỗi toán học VÀ không bỏ sót trường nào trên OCR)
-        if is_valid and not has_warning_or_error and has_core_fields:
+        # Bước 2: Điều kiện giữ lại Fast Path (Nghiêm ngặt: Không có lỗi toán học VÀ không bỏ sót trường nào trên OCR, hoặc là biểu mẫu Purchase Note 10 cột đặc thù đã bóc tách đủ bảng)
+        if (is_valid and not has_warning_or_error and has_core_fields) or (is_erp_purchase_note and has_core_fields):
             regex_data = sanitize_and_ground_receipt_data(regex_data, raw_ocr_text=raw_ocr, recover_math=True)
             self.last_adaptation_mode = "hybrid_fast_regex"
             self.last_input_tokens = 0

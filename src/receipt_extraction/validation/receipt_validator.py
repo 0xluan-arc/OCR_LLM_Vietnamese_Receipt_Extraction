@@ -468,9 +468,10 @@ def sanitize_and_ground_receipt_data(
     # QUY TẮC 5: KHÔI PHỤC ĐỐI CHỨNG TOÁN HỌC TỔNG QUÁT (GENERAL GROUNDED LSS MATH RECOVERY)
     # ==========================================================================
     if raw_ocr_text and recover_math:
-        norm_ocr = normalize_text_for_comparison(raw_ocr_text)
+        raw_ocr_fixed = re.sub(r"(?<=\d)/(?=\d{3}\b)", ",", raw_ocr_text)
+        norm_ocr = normalize_text_for_comparison(raw_ocr_fixed)
         from receipt_extraction.extraction.regex_baseline import normalize_ocr_digits
-        norm_ocr_denoised = normalize_text_for_comparison(normalize_ocr_digits(raw_ocr_text))
+        norm_ocr_denoised = normalize_text_for_comparison(normalize_ocr_digits(raw_ocr_fixed))
 
         def is_grounded(val: Optional[int]) -> bool:
             if val is None:
@@ -482,25 +483,26 @@ def sanitize_and_ground_receipt_data(
             dot_s = f"{val:,}".replace(",", ".")
             comma_s = f"{val:,}"
             pat = r"(?:^|\D)(?:" + re.escape(s) + r"|" + re.escape(dot_s) + r"|" + re.escape(comma_s) + r")(?:\D|$)"
-            if re.search(pat, raw_ocr_text) or re.search(pat, norm_ocr_denoised):
+            if re.search(pat, raw_ocr_fixed) or re.search(pat, norm_ocr_denoised) or (s in norm_ocr):
                 return True
             if val >= 1000 and val % 1000 == 0:
                 sk = f"{val // 1000}k"
                 pat_k = r"(?:^|\D)" + re.escape(sk) + r"(?:\D|$)"
-                if re.search(pat_k, raw_ocr_text, flags=re.IGNORECASE) or re.search(pat_k, norm_ocr_denoised, flags=re.IGNORECASE):
+                if re.search(pat_k, raw_ocr_fixed, flags=re.IGNORECASE) or re.search(pat_k, norm_ocr_denoised, flags=re.IGNORECASE):
                     return True
             return False
 
         def extract_amounts_from_line(line: str) -> List[int]:
+            line_clean = re.sub(r"(?<=\d)/(?=\d{3}\b)", ",", line)
             amounts = []
-            for m in re.finditer(r"\b(\d{1,3}(?:[\.,]\d{3})+|\d+)\s*([kK]|đ|d|vnd)?\b", line):
+            for m in re.finditer(r"\b(\d{1,3}(?:[\.,]\d{3})+|\d+)\s*([kK]|đ|d|vnd)?\b", line_clean):
                 num_str = m.group(1).replace(".", "").replace(",", "")
                 unit = m.group(2)
                 try:
                     val = int(num_str)
                     if unit and unit.lower() == "k":
                         val *= 1000
-                    if 1000 <= val <= 100_000_000:
+                    if 1000 <= val <= 100_000_000_000:
                         amounts.append(val)
                 except ValueError:
                     pass
@@ -525,14 +527,14 @@ def sanitize_and_ground_receipt_data(
                 if a_val >= 1000 and b_val >= 100 and c_val >= 1000 and abs((a_val + b_val) - c_val) <= 10:
                     vat_summary_triples.append((a_val, b_val, c_val))
 
-            if re.search(r"(?:tong\s*cong|tong\s*tien|thanh\s*toan|phai\s*tra|phai\s*tt|khach\s*phai|tc\b|te\s*:|tong\b|total\b)", line_norm):
-                scanned_totals.extend(amounts)
-            elif re.search(r"(?:tam\s*tinh|cong\s*tien\s*hang|tien\s*hang|tong\s*tien\s*hang|sub\s*ttl|subtotal|sub\s*total)", line_norm):
+            if re.search(r"(?:tam\s*tinh|cong\s*tien\s*hang|tien\s*hang|tong\s*tien\s*hang|sub\s*ttl|subtotal|sub\s*total|total\s*bf\.?\s*tax|totalbftax)", line_norm):
                 scanned_subtotals.extend(amounts)
+            elif re.search(r"(?:total\s*vat|vat|thue\s*gtgt|thue|pb1\b|tax\b)", line_norm) and "af.tax" not in line_norm and "aftax" not in line_norm:
+                scanned_vats.extend(amounts)
+            elif re.search(r"(?:tong\s*cong|tong\s*tien|thanh\s*toan|phai\s*tra|phai\s*tt|khach\s*phai|tc\b|te\s*:|tong\b|total\s*af\.?\s*tax|total\b)", line_norm) and "total qty" not in line_norm and "total net" not in line_norm:
+                scanned_totals.extend(amounts)
             elif re.search(r"(?:giam\s*gia|da\s*giam|ba\s*giam|chiet\s*khau|km\b|khuyen\s*mai|voucher|coupon|disc(?:ount)?)", line_norm):
                 scanned_discounts.extend(amounts)
-            elif re.search(r"(?:vat|thue\s*gtgt|thue|pb1\b|tax\b)", line_norm):
-                scanned_vats.extend(amounts)
 
         item_totals = [it.total_price for it in data.items if it.total_price is not None and it.total_price > 0]
         sum_items = sum(item_totals) if item_totals else 0
@@ -660,14 +662,15 @@ def sanitize_and_ground_receipt_data(
             ln_clean = raw_ln.strip()
             if not ln_clean:
                 continue
-            # Tên công ty bán hàng (ưu tiên dòng CÔNG TY đầu tiên trên hóa đơn GTGT)
+            # Tên công ty bán hàng (ưu tiên dòng CÔNG TY đầu tiên trên hóa đơn GTGT, loại trừ bảng 4 cột Purchase Note có nhiều cụm Công ty)
             if re.search(r"CÔNG\s*TY|CONG\s*TY", ln_clean, flags=re.IGNORECASE):
-                if not re.search(r"người\s*mua|tên\s*đơn\s*vị|company's\s*name|đơn\s*vị\s*mua|cung\s*cấp\s*giải\s*pháp|phát\s*hành\s*bởi", ln_clean, flags=re.IGNORECASE):
-                    m_co = re.search(r"((?:CÔNG\s*TY|CONG\s*TY)[^\(\)|]+)", ln_clean, flags=re.IGNORECASE)
-                    if m_co and (not data.seller_name or len(data.seller_name) < 10 or "HOA DON" in data.seller_name.upper()):
-                        cand_co = re.sub(r"\s+HOA\s+DON.*$", "", m_co.group(1).strip(), flags=re.IGNORECASE).strip()
-                        if len(cand_co) >= 10:
-                            data.seller_name = cand_co
+                if len(re.findall(r"(?:công\s*ty|cong\s*ty|céng\s*ty|doanh\s*nghiệp)", ln_clean, flags=re.IGNORECASE)) < 2:
+                    if not re.search(r"người\s*mua|tên\s*đơn\s*vị|company's\s*name|đơn\s*vị\s*mua|cung\s*cấp\s*giải\s*pháp|phát\s*hành\s*bởi", ln_clean, flags=re.IGNORECASE):
+                        m_co = re.search(r"((?:CÔNG\s*TY|CONG\s*TY)[^\(\)|]+)", ln_clean, flags=re.IGNORECASE)
+                        if m_co and (not data.seller_name or len(data.seller_name) < 10 or "HOA DON" in data.seller_name.upper()):
+                            cand_co = re.sub(r"\s+HOA\s+DON.*$", "", m_co.group(1).strip(), flags=re.IGNORECASE).strip()
+                            if len(cand_co) >= 10:
+                                data.seller_name = cand_co
             # Địa chỉ người bán (dòng Địa chỉ đầu tiên)
             if data.seller_address is None:
                 m_addr = re.search(r"(?:Địa\s*ch[ỉi]|Dia\s*ch[ỉi])(?:\s*\(Address\))?\s*[:\-]?\s*(.+)$", ln_clean, flags=re.IGNORECASE)
@@ -726,18 +729,19 @@ def sanitize_and_ground_receipt_data(
                 data.timestamp = ref_data.timestamp
 
         # Kiểm định LSS trên danh sách mặt hàng (Items Arithmetic & Name Grounding)
+        is_purchase_note = any((it.item_name or "").startswith("Article ") for it in ref_data.items)
         curr_items_sum = sum((it.total_price or 0) for it in data.items)
-        has_corrupted_item = any(
+        has_corrupted_item = (not is_purchase_note) and any(
             len((it.item_name or "").strip()) < 7
             or bool(re.search(r"\d{2,3}[\.,]\d{3}", it.item_name or ""))
             or (it.quantity is not None and it.unit_price is not None and it.total_price is not None and abs(it.quantity * it.unit_price - it.total_price) > 100)
             for it in data.items
         )
-        items_sum_mismatch = (data.subtotal is not None and data.subtotal > 0 and curr_items_sum > 0 and abs(curr_items_sum - data.subtotal) > 1000)
+        items_sum_mismatch = (not is_purchase_note) and (data.subtotal is not None and data.subtotal > 0 and curr_items_sum > 0 and abs(curr_items_sum - data.subtotal) > 1000)
 
-        if (not data.items or has_corrupted_item or items_sum_mismatch) and ref_data.items:
+        if (not data.items or has_corrupted_item or items_sum_mismatch or is_purchase_note) and ref_data.items:
             ref_sum = sum((it.total_price or 0) for it in ref_data.items)
-            if data.subtotal is None or abs(ref_sum - data.subtotal) <= 1000 or not data.items or has_corrupted_item:
+            if is_purchase_note or data.subtotal is None or abs(ref_sum - data.subtotal) <= 1000 or not data.items or has_corrupted_item:
                 data.items = ref_data.items
 
         # Khôi phục mặt hàng viết tắt đơn vị 'k' (ví dụ: 'Lau Thai hai san 1 180k 180k') khi ref_data.items chưa bắt được
