@@ -25,6 +25,7 @@ class OCRLine:
     text: str
     confidence: float = 1.0
     bounding_box: Optional[OCRBoundingBox] = None
+    polygon: Optional[List[Tuple[int, int]]] = None
 
 
 @dataclass
@@ -33,12 +34,18 @@ class OCRResult:
     engine_name: str
     lines: List[OCRLine] = field(default_factory=list)
     raw_text: str = ""
+    markdown_text: str = ""
+    actual_engine_used: Optional[str] = None
     processing_time_sec: float = 0.0
     error_message: Optional[str] = None
 
     def __post_init__(self):
         if not self.raw_text and self.lines:
             self.raw_text = "\n".join(line.text for line in self.lines if line.text.strip())
+        if not self.markdown_text and self.raw_text:
+            self.markdown_text = self.raw_text
+        if self.actual_engine_used is None:
+            self.actual_engine_used = self.engine_name
 
     @property
     def is_success(self) -> bool:

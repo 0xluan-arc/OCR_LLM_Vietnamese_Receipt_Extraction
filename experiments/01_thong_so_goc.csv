@@ -1,0 +1,49 @@
+source_id,source_name,verification_status,dataset,task_or_setup,baseline_method,metric_name,metric_value,unit,exact_location
+P1,Perot et al. (ACL Findings 2024) - LMDX,PDF-VERIFIED,CORD,Zero-shot (|D|=0),LLaVA-v1.5-13B (Image),Micro-F1,5.97,%,Table 3 p.15146
+P1,Perot et al. (ACL Findings 2024) - LMDX,PDF-VERIFIED,CORD,Zero-shot (|D|=0),Gemini Pro+Image,Micro-F1,47.12,%,Table 3 p.15146
+P1,Perot et al. (ACL Findings 2024) - LMDX,PDF-VERIFIED,CORD,Zero-shot (|D|=0),GPT-3.5+OCR,Micro-F1,48.92,%,Table 3 p.15146
+P1,Perot et al. (ACL Findings 2024) - LMDX,PDF-VERIFIED,CORD,Zero-shot (|D|=0),PaLM 2-S+OCR,Micro-F1,55.85,%,Table 3 p.15146
+P1,Perot et al. (ACL Findings 2024) - LMDX,PDF-VERIFIED,CORD,Zero-shot (|D|=0),Gemini Pro+OCR,Micro-F1,59.57,%,Table 3 p.15146
+P1,Perot et al. (ACL Findings 2024) - LMDX,PDF-VERIFIED,CORD,Zero-shot (|D|=0),GPT-4V+Image,Micro-F1,64.05,%,Table 3 p.15146
+P1,Perot et al. (ACL Findings 2024) - LMDX,PDF-VERIFIED,CORD,Zero-shot (|D|=0),LMDX (Gemini Pro),Micro-F1,66.03,%,Table 3 p.15146
+P1,Perot et al. (ACL Findings 2024) - LMDX,PDF-VERIFIED,CORD,Zero-shot (|D|=0),LMDX (PaLM 2-S),Micro-F1,66.95,%,Table 3 p.15146
+P1,Perot et al. (ACL Findings 2024) - LMDX,PDF-VERIFIED,CORD,Fine-tune (|D|=10),Donut,Micro-F1,26.15,%,Table 3 p.15146
+P1,Perot et al. (ACL Findings 2024) - LMDX,PDF-VERIFIED,CORD,Fine-tune (|D|=10),LayoutLMv3-Large,Micro-F1,74.04,%,Table 3 p.15146
+P1,Perot et al. (ACL Findings 2024) - LMDX,PDF-VERIFIED,CORD,Fine-tune (|D|=10),LMDX (Gemini Pro),Micro-F1,89.45,%,Table 3 p.15146
+P1,Perot et al. (ACL Findings 2024) - LMDX,PDF-VERIFIED,CORD,Fine-tune (|D|=10),LMDX (PaLM 2-S),Micro-F1,90.02,%,Table 3 p.15146
+P1,Perot et al. (ACL Findings 2024) - LMDX,PDF-VERIFIED,CORD,ICL Nearest Neighbors (|D|=10),LMDX (PaLM 2-S),Micro-F1,90.33,%,Section 4.4 p.15148
+P1,Perot et al. (ACL Findings 2024) - LMDX,PDF-VERIFIED,CORD,Fine-tune (|D|=50),LMDX (Gemini Pro),Micro-F1,91.66,%,Table 3 p.15146
+P1,Perot et al. (ACL Findings 2024) - LMDX,PDF-VERIFIED,CORD,Fine-tune (|D|=800),Donut,Micro-F1,81.55,%,Table 3 p.15146
+P1,Perot et al. (ACL Findings 2024) - LMDX,PDF-VERIFIED,CORD,Fine-tune (|D|=800),LMDX (PaLM 2-S),Micro-F1,94.51,%,Table 3 p.15146
+P1,Perot et al. (ACL Findings 2024) - LMDX,PDF-VERIFIED,CORD,Fine-tune (|D|=800),LMDX (Gemini Pro),Micro-F1,95.57,%,Table 3 p.15146
+P1,Perot et al. (ACL Findings 2024) - LMDX,PDF-VERIFIED,CORD,Fine-tune (|D|=800),LayoutLMv3-Large,Micro-F1,95.66,%,Table 3 p.15146
+P1,Perot et al. (ACL Findings 2024) - LMDX,PDF-VERIFIED,CORD,Inference Latency (excl. OCR),LMDX (Gemini Pro TPU),Median Latency,3653,ms,Table 8 p.15167
+P2,Behrouz et al. (NeurIPS 2025) - Nested Learning,PDF-VERIFIED,WikiText / Reasoning (1.3B),Language Modeling,RetNet (Hebbian),Perplexity,18.91,ppl,Table 2 p.37
+P2,Behrouz et al. (NeurIPS 2025) - Nested Learning,PDF-VERIFIED,WikiText / Reasoning (1.3B),Language Modeling,DeltaNet (Delta Rule),Perplexity,18.62,ppl,Table 2 p.37
+P2,Behrouz et al. (NeurIPS 2025) - Nested Learning,PDF-VERIFIED,WikiText / Reasoning (1.3B),Language Modeling,Transformer++,Perplexity,17.92,ppl,Table 2 p.37
+P2,Behrouz et al. (NeurIPS 2025) - Nested Learning,PDF-VERIFIED,WikiText / Reasoning (1.3B),Language Modeling,Titans,Perplexity,15.60,ppl,Table 2 p.37
+P2,Behrouz et al. (NeurIPS 2025) - Nested Learning,PDF-VERIFIED,WikiText / Reasoning (1.3B),Language Modeling,HOPE (Nested Learning),Perplexity,14.39,ppl,Table 2 p.37
+P2,Behrouz et al. (NeurIPS 2025) - Nested Learning,PDF-VERIFIED,WikiText / Reasoning (1.3B),Reasoning Avg,RetNet (Hebbian),Accuracy,52.60,%,Table 2 p.37
+P2,Behrouz et al. (NeurIPS 2025) - Nested Learning,PDF-VERIFIED,WikiText / Reasoning (1.3B),Reasoning Avg,HOPE (Nested Learning),Accuracy,58.04,%,Table 2 p.37
+P2,Behrouz et al. (NeurIPS 2025) - Nested Learning,PDF-VERIFIED,HOPE Ablation,Full vs w/o CMS,HOPE (Full),Reasoning Accuracy,58.10,%,Table 6 p.39
+P2,Behrouz et al. (NeurIPS 2025) - Nested Learning,PDF-VERIFIED,HOPE Ablation,Full vs w/o CMS,HOPE w/o CMS,Reasoning Accuracy,57.30,%,Table 6 p.39
+P2,Behrouz et al. (NeurIPS 2025) - Nested Learning,PDF-VERIFIED,HOPE Ablation,Full vs w/o DGD,HOPE w/o DGD,Reasoning Accuracy,56.50,%,Table 6 p.39
+P4,Pham et al. (IEEE GTSD 2022) / MC-OCR 2021,IEEE-PUBLISHED,MC-OCR 2021,Task 2 (4 fields),YOLOv5 + TransformerOCR,CER,22.00,%,Table II (DOI 10.1109/GTSD54989.2022.9989111)
+P4,Pham et al. (IEEE GTSD 2022) / MC-OCR 2021,IEEE-PUBLISHED,MC-OCR 2021,Task 2 (4 fields),PaddleOCR + MobileNetV3 + VietOCR + PICK,CER,23.00,%,Table II (DOI 10.1109/GTSD54989.2022.9989111)
+P4,Pham et al. (IEEE GTSD 2022) / MC-OCR 2021,IEEE-PUBLISHED,MC-OCR 2021,Task 2 (4 fields),U2-Net + CRAFT + VietOCR + GNN,CER,25.00,%,Table II (DOI 10.1109/GTSD54989.2022.9989111)
+P4,Pham et al. (IEEE GTSD 2022) / MC-OCR 2021,IEEE-PUBLISHED,MC-OCR 2021,Task 2 (4 fields),CRAFT + VietOCR + SVM + PhoBERT + Rule,CER,26.00,%,Table II (DOI 10.1109/GTSD54989.2022.9989111)
+P4,Pham et al. (IEEE GTSD 2022) / MC-OCR 2021,IEEE-PUBLISHED,MC-OCR 2021,Task 2 (4 fields),PAN + VietOCR + Rule,CER,30.00,%,Table II (DOI 10.1109/GTSD54989.2022.9989111)
+P4,Pham et al. (IEEE GTSD 2022) / MC-OCR 2021,IEEE-PUBLISHED,MC-OCR 2021,Task 2 (4 fields),Faster R-CNN + VietOCR (Baseline),CER,32.19,%,Table II (DOI 10.1109/GTSD54989.2022.9989111)
+P4,Pham et al. (IEEE GTSD 2022) / MC-OCR 2021,IEEE-PUBLISHED,MC-OCR 2021,Task 2 (4 fields),CRAFT + VietOCR + Rule,CER,39.00,%,Table II (DOI 10.1109/GTSD54989.2022.9989111)
+BASE_INT,Internal Baseline (MT2),INTERNAL-BASELINE,MC-OCR Mobile Subset (N=20),OCR Raw (No Prep),Tesseract 5 Raw,CER,93.99,%,experiments/ocr_engine_benchmark_mt2.md
+BASE_INT,Internal Baseline (MT2),INTERNAL-BASELINE,MC-OCR Mobile Subset (N=20),OCR Raw (No Prep),Tesseract 5 Raw,WER,154.64,%,experiments/ocr_engine_benchmark_mt2.md
+BASE_INT,Internal Baseline (MT3-MT4),INTERNAL-BASELINE,Vietnamese Receipts (N=20),KIE 4-field,B1 Regex Baseline,Micro-F1,85.16,%,experiments/end_to_end_real_receipts_mt3_mt4.md
+BASE_INT,Internal Baseline (MT3-MT4),INTERNAL-BASELINE,Vietnamese Receipts (N=20),KIE 12-field,B1 Regex Baseline,Micro-F1,87.61,%,experiments/end_to_end_real_receipts_mt3_mt4.md
+BASE_INT,Internal Baseline (MT3-MT4),INTERNAL-BASELINE,Vietnamese Receipts (N=20),KIE 4-field,B2 LLM Zero-shot (Qwen2.5-1.5B),Micro-F1,68.53,%,experiments/end_to_end_real_receipts_mt3_mt4.md
+BASE_INT,Internal Baseline (MT3-MT4),INTERNAL-BASELINE,Vietnamese Receipts (N=20),KIE 12-field,B2 LLM Zero-shot (Qwen2.5-1.5B),Micro-F1,63.75,%,experiments/end_to_end_real_receipts_mt3_mt4.md
+BASE_INT,Internal Baseline (MT3-MT4),INTERNAL-BASELINE,Vietnamese Receipts (N=20),KIE Math Error,B2 LLM Zero-shot (Qwen2.5-1.5B),Math Error Rate,80.00,%,experiments/end_to_end_real_receipts_mt3_mt4.md
+BASE_INT,Internal Baseline (MT3-MT4),INTERNAL-BASELINE,Vietnamese Receipts (N=20),KIE Hallucination,B2 LLM Zero-shot (Qwen2.5-1.5B),Hallucination Rate,11.98,%,experiments/end_to_end_real_receipts_mt3_mt4.md
+BASE_INT,Internal Baseline (Theory),INTERNAL-BASELINE,Receipt Memory (N=30 d=128),Associative Memory,Hebbian Rule,MSE,2.639590,mse,experiments/nested_learning_theoretical_proof.md
+BASE_INT,Internal Baseline (Theory),INTERNAL-BASELINE,Receipt Memory (N=30 d=128),Noisy Retrieval (sigma=0.05),Hebbian Rule,Top-1 Accuracy,15.60,%,experiments/nested_learning_theoretical_proof.md
+BASE_INT,Internal Baseline (Theory),INTERNAL-BASELINE,Continual Learning (3 domains),Optimizer Baseline,Standard SGD,Forgetting Rate,50.00,%,experiments/nested_learning_theoretical_proof.md
+BASE_INT,Internal Baseline (Theory),INTERNAL-BASELINE,Continual Learning (3 domains),Optimizer Baseline,Standard SGD,Avg Final Accuracy,66.70,%,experiments/nested_learning_theoretical_proof.md

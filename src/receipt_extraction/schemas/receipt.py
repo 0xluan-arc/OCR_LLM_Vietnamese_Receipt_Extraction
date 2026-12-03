@@ -58,7 +58,11 @@ class ReceiptData(BaseModel):
 class ExtractionMetadata(BaseModel):
     """Thông tin kỹ thuật về quá trình trích xuất, thích nghi Nested Learning và kiểm định."""
     method: str = Field(description="Phương pháp trích xuất: 'regex_baseline', 'llm_zeroshot', 'llm_fewshot', v.v.")
-    ocr_engine: str = Field(description="Engine OCR đã sử dụng")
+    ocr_engine: str = Field(description="Engine OCR đã yêu cầu sử dụng")
+    actual_engine_used: Optional[str] = Field(
+        default=None,
+        description="Engine OCR thực tế đã thực thi (phân biệt rõ khi có fallback về Classic OCR)"
+    )
     raw_ocr_text: str = Field(default="", description="Toàn bộ văn bản thô do OCR đọc được")
     processing_time_sec: float = Field(default=0.0, description="Thời gian thực thi trích xuất (giây)")
     ocr_character_count: int = Field(default=0, description="Số lượng ký tự OCR phát hiện được")

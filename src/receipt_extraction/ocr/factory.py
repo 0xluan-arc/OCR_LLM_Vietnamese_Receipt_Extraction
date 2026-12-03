@@ -4,6 +4,7 @@ from typing import Optional, Tuple, Union, Any
 from pathlib import Path
 from .base import BaseOCREngine, OCRResult
 from .dummy_ocr import DummyOCREngine
+from .small_vlm_engine import SmallVLMOCREngine
 from .tesseract_ocr import TesseractOCREngine
 from .vietocr_engine import VietOCREngine, PaddleVietOCREngine
 from receipt_extraction.config import config
@@ -49,10 +50,19 @@ def get_ocr_engine(
         eng: BaseOCREngine = VietOCREngine()
     elif name in ("paddleocr", "paddle_vietocr"):
         eng = PaddleVietOCREngine()
+    elif name in ("small_vlm", "vlm"):
+        eng = SmallVLMOCREngine()
+    elif name in ("paddleocr_vl", "paddleocr-vl", "paddleocr-vl-1.6"):
+        eng = SmallVLMOCREngine(model_name="paddleocr-vl-1.6")
+    elif name in ("glm_ocr", "glm-ocr"):
+        eng = SmallVLMOCREngine(model_name="glm-ocr")
+    elif name in ("deepseek_ocr2", "deepseek-ocr-2"):
+        eng = SmallVLMOCREngine(model_name="deepseek-ocr-2")
     else:
         raise ValueError(
             f"Không nhận dạng được OCR engine '{name}'. "
-            f"Các lựa chọn hợp lệ: 'dummy', 'tesseract', 'vietocr', 'paddleocr'."
+            f"Các lựa chọn hợp lệ: 'dummy', 'tesseract', 'vietocr', 'paddleocr', "
+            f"'small_vlm', 'paddleocr_vl', 'glm_ocr', 'deepseek_ocr2'."
         )
 
     if (use_default or fallback_to_tesseract) and not eng.is_available()[0]:

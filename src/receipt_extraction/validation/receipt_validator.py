@@ -761,3 +761,216 @@ def sanitize_and_ground_receipt_data(
                 data.items = k_items
 
     return data
+
+
+# ==============================================================================
+# MỞ RỘNG TƯƠNG THÍCH NGƯỢC CHO AGENTIC ZOOM (BƯỚC 3.3)
+# ==============================================================================
+
+from dataclasses import dataclass, field as dc_field
+
+
+@dataclass
+class ValidationAnomaly:
+    """Mô tả chi tiết một điểm dị thường dẫn đường cho vòng lặp Agentic Zoom."""
+    code: str
+    field_name: Optional[str]
+    reason: str
+    severity: ValidationSeverity = ValidationSeverity.WARNING
+    keywords: List[str] = dc_field(default_factory=list)
+    suspect_bboxes: List[Tuple[int, int, int, int]] = dc_field(default_factory=list)
+    line_indices: List[int] = dc_field(default_factory=list)
+    used_fallback_region: bool = False
+
+
+_TOTAL_NEARBY_KEYWORDS = (
+    "tong",
+    "cong",
+    "thanh toan",
+    "total",
+    "tien",
+    "phai tra",
+    "vat",
+    "thue",
+    "giam",
+    "tam tinh",
+    "subtotal",
+)
+
+_HEADER_NEARBY_KEYWORDS = (
+    "cua hang",
+    "sieu thi",
+    "cong ty",
+    "dia chi",
+    "mst",
+    "ma so thue",
+    "sdt",
+    "dien thoai",
+    "so hd",
+    "invoice",
+)
+
+
+def _match_suspect_lines_for_issue(
+    issue: ValidationIssue,
+    data: ReceiptData,
+    ocr_lines: List[Any],
+    image_size: Optional[Tuple[int, int]] = None,
+) -> Tuple[List[Tuple[int, int, int, int]], List[int], List[str], bool]:
+    """Truy ngược danh sách `bbox` nghi vấn trên `ocr_lines` cho một lỗi kiểm định.
+
+    Nếu là lỗi `TOTAL_COST` / số học mà không khớp trực tiếp `bbox` nào, tự động tìm dòng có
+    từ khóa lân cận (`tổng`, `cộng`, `thanh toán`, `total`, `tiền`) hoặc fallback về vùng
+    30% phía dưới hóa đơn.
+    """
+    bboxes: List[Tuple[int, int, int, int]] = []
+    indices: List[int] = []
+    keywords: List[str] = []
+    used_fallback = False
+
+    field = (issue.field_name or "").lower().strip()
+    code = (issue.code or "").upper().strip()
+
+    # 1. Xác định bộ từ khóa tìm kiếm theo loại trường
+    if field.startswith("items["):
+        m_idx = re.search(r"items\[(\d+)\]", field)
+        if m_idx:
+            idx = int(m_idx.group(1))
+            if 0 <= idx < len(data.items):
+                it = data.items[idx]
+                if it.item_name:
+                    toks = [t for t in re.findall(r"[a-z0-9]{2,}", _strip_accents(it.item_name).lower())]
+                    keywords.extend(toks[:4])
+                if it.total_price is not None:
+                    keywords.append(str(it.total_price))
+                if it.unit_price is not None:
+                    keywords.append(str(it.unit_price))
+    elif field in ("total_cost", "subtotal", "vat_amount", "discount") or "TOTAL" in code or "MATH" in code:
+        keywords.extend(_TOTAL_NEARBY_KEYWORDS)
+        if data.total_cost is not None:
+            keywords.append(str(data.total_cost))
+        if data.subtotal is not None:
+            keywords.append(str(data.subtotal))
+    elif field == "timestamp" or "TIMESTAMP" in code:
+        keywords.extend(["ngay", "date", "time", "gio", "202", "/"])
+    else:
+        keywords.extend(_HEADER_NEARBY_KEYWORDS)
+
+    # 2. Quét trên ocr_lines để bắt các dòng khớp từ khóa và có bbox
+    for i, ln in enumerate(ocr_lines or []):
+        ln_text = getattr(ln, "text", "") or ""
+        ln_norm = _strip_accents(ln_text).lower()
+        ln_digits = re.sub(r"[^\d]", "", ln_text)
+        bb = getattr(ln, "bounding_box", None)
+
+        matched = False
+        for kw in keywords:
+            if kw.isdigit():
+                if kw in ln_digits:
+                    matched = True
+                    break
+            elif kw in ln_norm:
+                matched = True
+                break
+
+        if matched:
+            indices.append(i)
+            if bb is not None:
+                tup = bb.box_tuple if hasattr(bb, "box_tuple") else tuple(bb)
+                if tup not in bboxes:
+                    bboxes.append(tup)
+
+    # 3. Fallback vùng hình học nếu không tìm được bbox trực tiếp
+    if not bboxes:
+        # Ước lượng kích thước ảnh nếu caller không truyền
+        if image_size is not None:
+            img_w, img_h = int(image_size[0]), int(image_size[1])
+        else:
+            all_bbs = [getattr(ln, "bounding_box", None) for ln in (ocr_lines or []) if getattr(ln, "bounding_box", None) is not None]
+            if all_bbs:
+                img_w = max(b.x_max for b in all_bbs)
+                img_h = max(b.y_max for b in all_bbs)
+            else:
+                img_w, img_h = 0, 0
+
+        if img_w > 0 and img_h > 0:
+            if field in ("total_cost", "subtotal", "vat_amount", "discount") or "TOTAL" in code or "MATH" in code:
+                # Fallback vùng 30% phía dưới hóa đơn (khu vực tổng cộng / thanh toán)
+                bboxes.append((0, int(round(img_h * 0.70)), img_w, img_h))
+                used_fallback = True
+            elif field in ("seller_name", "seller_address", "seller_phone", "tax_id", "invoice_number"):
+                # Fallback vùng 30% phía trên hóa đơn (khu vực header cửa hàng)
+                bboxes.append((0, 0, img_w, int(round(img_h * 0.30))))
+                used_fallback = True
+            elif field.startswith("items["):
+                # Fallback vùng thân giữa hóa đơn (25% - 80%)
+                bboxes.append((0, int(round(img_h * 0.25)), img_w, int(round(img_h * 0.80))))
+                used_fallback = True
+
+    return bboxes, indices, keywords, used_fallback
+
+
+def detect_validation_anomalies(
+    data: ReceiptData,
+    ocr_result: Any,
+    image_size: Optional[Tuple[int, int]] = None,
+    confidence_threshold: float = 0.65,
+) -> Tuple[List[ValidationIssue], bool, List[ValidationAnomaly]]:
+    """Mở rộng tương thích ngược của `validate_receipt_data(...)` dành cho Agentic Zoom.
+
+    Trả về `(issues, is_valid, anomalies)`:
+    - `issues`, `is_valid`: giữ nguyên 100% logic của `validate_receipt_data`.
+    - `anomalies`: danh sách điểm dị thường (lệch toán học, thiếu `total_cost`, sai ngày,
+      hoặc dòng OCR có `confidence < confidence_threshold`) kèm `suspect_bboxes` và
+      cơ chế fallback vùng 30% phía dưới cho `TOTAL_COST`.
+    """
+    raw_text = getattr(ocr_result, "raw_text", "") if ocr_result is not None else ""
+    ocr_lines = getattr(ocr_result, "lines", []) if ocr_result is not None else []
+
+    issues, is_valid = validate_receipt_data(data, raw_ocr_text=raw_text)
+    anomalies: List[ValidationAnomaly] = []
+
+    # 1. Chuyển các lỗi/cảnh báo kiểm định nghiệp vụ & toán học thành ValidationAnomaly
+    for iss in issues:
+        is_actionable = (
+            iss.severity in (ValidationSeverity.ERROR, ValidationSeverity.WARNING)
+            or iss.code == "SUSPICIOUS_TIMESTAMP_FORMAT"
+        )
+        if not is_actionable:
+            continue
+        bboxes, line_idxs, kws, used_fb = _match_suspect_lines_for_issue(
+            iss, data, ocr_lines, image_size=image_size
+        )
+        anomalies.append(
+            ValidationAnomaly(
+                code=iss.code,
+                field_name=iss.field_name,
+                reason=iss.message,
+                severity=iss.severity,
+                keywords=kws,
+                suspect_bboxes=bboxes,
+                line_indices=line_idxs,
+                used_fallback_region=used_fb,
+            )
+        )
+
+    # 2. Quét thêm các dòng OCR có độ tin cậy thấp (confidence < confidence_threshold)
+    for idx, ln in enumerate(ocr_lines or []):
+        conf = getattr(ln, "confidence", 1.0)
+        if conf is not None and float(conf) < float(confidence_threshold):
+            bb = getattr(ln, "bounding_box", None)
+            ln_bboxes = [bb.box_tuple] if (bb is not None and hasattr(bb, "box_tuple")) else []
+            anomalies.append(
+                ValidationAnomaly(
+                    code="LOW_OCR_CONFIDENCE",
+                    field_name=f"ocr_line[{idx}]",
+                    reason=f"Dòng OCR '{getattr(ln, 'text', '')}' có độ tin cậy thấp ({float(conf):.2f} < {confidence_threshold:.2f}).",
+                    severity=ValidationSeverity.WARNING,
+                    keywords=[getattr(ln, "text", "")],
+                    suspect_bboxes=ln_bboxes,
+                    line_indices=[idx],
+                    used_fallback_region=False,
+                )
+            )
+
+    return issues, is_valid, anomalies

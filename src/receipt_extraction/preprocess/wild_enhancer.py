@@ -1,0 +1,630 @@
+"""Module tiền xử lý ảnh thực địa (In-the-Wild CV Preprocessing) & CoordinateMapper.
+
+Đóng gói độc lập theo Strategy Pattern, bật/tắt qua cờ `enable_wild_preprocessing`:
+1. Orientation Correction (EXIF + xoay 90° tự động).
+2. 4-Point Perspective Correction (chỉnh phối cảnh ảnh chụp nghiêng/xiên).
+3. Basic Polynomial Dewarping (làm phẳng hóa đơn cong/nhăn nhẹ qua cv2.remap).
+4. Non-Destructive Shadow & Glare Removal (khử bóng đổ & lóa sáng cho mực in nhiệt).
+5. `CoordinateMapper`: Ánh xạ ngược chính xác (Homography + Dewarping + Rotation + Scale)
+   từ tọa độ trên ảnh đã tiền xử lý về đúng ảnh gốc độ phân giải cao (luôn clamp an toàn).
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple, Union
+
+import numpy as np
+
+try:
+    import cv2
+    CV2_AVAILABLE = True
+except ImportError:
+    CV2_AVAILABLE = False
+
+from receipt_extraction.preprocess.preprocessor import (
+    _decode_image_with_exif,
+    auto_orient_coarse_90,
+)
+
+
+@dataclass
+class WildPreprocessOptions:
+    """Cấu hình cho module tiền xử lý ảnh thực địa (In-the-Wild)."""
+    enable_wild_preprocessing: bool = True
+    enable_orientation: bool = True
+    enable_perspective: bool = True
+    enable_dewarp: bool = True
+    enable_shadow_glare_removal: bool = True
+    clahe_clip_limit: float = 2.2
+    glare_percentile: float = 99.0
+
+
+@dataclass
+class _TransformStep:
+    """Mô tả một bước biến đổi hình học có khả năng ánh xạ xuôi và ngược."""
+    kind: str  # "rotate_90_cw" | "perspective" | "dewarp_y" | "scale" | "affine"
+    src_size: Tuple[int, int]  # (width, height) trước biến đổi
+    dst_size: Tuple[int, int]  # (width, height) sau biến đổi
+    matrix: Optional[np.ndarray] = None  # H (3x3) hoặc M (2x3)
+    inv_matrix: Optional[np.ndarray] = None  # H_inv (3x3) hoặc M_inv (2x3)
+    y_offset_curve: Optional[np.ndarray] = None  # 1D float32 độ dài dst_width: src_y = dst_y + y_offset[x]
+
+
+class CoordinateMapper:
+    """Ánh xạ tọa độ 2 chiều giữa ảnh gốc (Original) và ảnh đã tiền xử lý (Processed).
+
+    Hỗ trợ đầy đủ:
+    - Xoay rời rạc 90° (`rotate_90_cw`)
+    - Phép chiếu phối cảnh Homography (`perspective`, 3x3)
+    - Làm phẳng trang cong (`dewarp_y`, `cv2.remap` với đường cong `y_offset_curve`)
+    - Phép biến đổi Affine (`affine`, 2x3) & Tỷ lệ (`scale`)
+
+    Mọi tọa độ ánh xạ ngược đều được clamp nghiêm ngặt trong `[0, orig_width]` và `[0, orig_height]`.
+    """
+
+    def __init__(self, orig_width: int, orig_height: int):
+        self.orig_width = max(1, int(orig_width))
+        self.orig_height = max(1, int(orig_height))
+        self.steps: List[_TransformStep] = []
+
+    def add_rotate_90_cw(self, src_w: int, src_h: int) -> None:
+        self.steps.append(
+            _TransformStep(
+                kind="rotate_90_cw",
+                src_size=(src_w, src_h),
+                dst_size=(src_h, src_w),
+            )
+        )
+
+    def add_perspective(
+        self,
+        H: np.ndarray,
+        src_size: Tuple[int, int],
+        dst_size: Tuple[int, int],
+    ) -> None:
+        H64 = np.asarray(H, dtype=np.float64)
+        H_inv = np.linalg.inv(H64)
+        self.steps.append(
+            _TransformStep(
+                kind="perspective",
+                src_size=src_size,
+                dst_size=dst_size,
+                matrix=H64,
+                inv_matrix=H_inv,
+            )
+        )
+
+    def add_dewarp_y(self, y_offset_curve: np.ndarray, width: int, height: int) -> None:
+        """Ghi nhận phép làm phẳng dọc `dst[y, x] = src[y + y_offset_curve[x], x]`."""
+        curve = np.asarray(y_offset_curve, dtype=np.float64).reshape(-1)
+        self.steps.append(
+            _TransformStep(
+                kind="dewarp_y",
+                src_size=(width, height),
+                dst_size=(width, height),
+                y_offset_curve=curve,
+            )
+        )
+
+    def add_scale(self, src_size: Tuple[int, int], dst_size: Tuple[int, int]) -> None:
+        self.steps.append(
+            _TransformStep(
+                kind="scale",
+                src_size=src_size,
+                dst_size=dst_size,
+            )
+        )
+
+    def add_affine(
+        self,
+        M: np.ndarray,
+        src_size: Tuple[int, int],
+        dst_size: Tuple[int, int],
+    ) -> None:
+        M64 = np.asarray(M, dtype=np.float64)
+        # Chuyển sang 3x3 để nghịch đảo chính xác
+        M3 = np.vstack([M64, [0.0, 0.0, 1.0]])
+        M_inv = np.linalg.inv(M3)[:2, :]
+        self.steps.append(
+            _TransformStep(
+                kind="affine",
+                src_size=src_size,
+                dst_size=dst_size,
+                matrix=M64,
+                inv_matrix=M_inv,
+            )
+        )
+
+    def _clamp_point(self, x: float, y: float, w: int, h: int) -> Tuple[float, float]:
+        cx = min(max(float(x), 0.0), float(max(0, w - 1)))
+        cy = min(max(float(y), 0.0), float(max(0, h - 1)))
+        return cx, cy
+
+    def map_point_to_original(self, x: float, y: float) -> Tuple[float, float]:
+        """Ánh xạ ngược 1 điểm `(x, y)` từ ảnh đã tiền xử lý về ảnh gốc (có clamp)."""
+        px, py = float(x), float(y)
+        for step in reversed(self.steps):
+            src_w, src_h = step.src_size
+            dst_w, dst_h = step.dst_size
+            if step.kind == "rotate_90_cw":
+                # Forward: x_dst = src_h - 1 - y_src, y_dst = x_src
+                # Inverse: x_src = y_dst, y_src = src_h - 1 - x_dst
+                px, py = py, float(src_h - 1) - px
+            elif step.kind == "perspective" and step.inv_matrix is not None:
+                vec = step.inv_matrix @ np.array([px, py, 1.0], dtype=np.float64)
+                denom = vec[2] if abs(vec[2]) > 1e-12 else 1e-12
+                px, py = float(vec[0] / denom), float(vec[1] / denom)
+            elif step.kind == "dewarp_y" and step.y_offset_curve is not None:
+                curve = step.y_offset_curve
+                idx = int(round(min(max(px, 0.0), float(len(curve) - 1))))
+                py = py + float(curve[idx])
+            elif step.kind == "scale":
+                sx = float(dst_w) / float(max(1, src_w))
+                sy = float(dst_h) / float(max(1, src_h))
+                px = px / max(sx, 1e-9)
+                py = py / max(sy, 1e-9)
+            elif step.kind == "affine" and step.inv_matrix is not None:
+                M_inv = step.inv_matrix
+                nx = M_inv[0, 0] * px + M_inv[0, 1] * py + M_inv[0, 2]
+                ny = M_inv[1, 0] * px + M_inv[1, 1] * py + M_inv[1, 2]
+                px, py = float(nx), float(ny)
+
+        return self._clamp_point(px, py, self.orig_width, self.orig_height)
+
+    def map_point_to_processed(self, x: float, y: float) -> Tuple[float, float]:
+        """Ánh xạ xuôi 1 điểm `(x, y)` từ ảnh gốc sang ảnh đã tiền xử lý (dùng cho kiểm chứng round-trip)."""
+        px, py = float(x), float(y)
+        for step in self.steps:
+            src_w, src_h = step.src_size
+            dst_w, dst_h = step.dst_size
+            if step.kind == "rotate_90_cw":
+                px, py = float(src_h - 1) - py, px
+            elif step.kind == "perspective" and step.matrix is not None:
+                vec = step.matrix @ np.array([px, py, 1.0], dtype=np.float64)
+                denom = vec[2] if abs(vec[2]) > 1e-12 else 1e-12
+                px, py = float(vec[0] / denom), float(vec[1] / denom)
+            elif step.kind == "dewarp_y" and step.y_offset_curve is not None:
+                curve = step.y_offset_curve
+                idx = int(round(min(max(px, 0.0), float(len(curve) - 1))))
+                py = py - float(curve[idx])
+            elif step.kind == "scale":
+                sx = float(dst_w) / float(max(1, src_w))
+                sy = float(dst_h) / float(max(1, src_h))
+                px = px * sx
+                py = py * sy
+            elif step.kind == "affine" and step.matrix is not None:
+                M = step.matrix
+                nx = M[0, 0] * px + M[0, 1] * py + M[0, 2]
+                ny = M[1, 0] * px + M[1, 1] * py + M[1, 2]
+                px, py = float(nx), float(ny)
+        return px, py
+
+    def map_polygon_to_original(self, polygon: List[Tuple[int, int]]) -> List[Tuple[int, int]]:
+        """Ánh xạ ngược một đa giác về tọa độ nguyên trên ảnh gốc (đã clamp)."""
+        out: List[Tuple[int, int]] = []
+        for x, y in polygon:
+            ox, oy = self.map_point_to_original(x, y)
+            out.append((int(round(ox)), int(round(oy))))
+        return out
+
+    def map_bbox_to_original(
+        self,
+        bbox: Tuple[int, int, int, int],
+        padding_ratio: float = 0.0,
+    ) -> Tuple[int, int, int, int]:
+        """Ánh xạ ngược hộp bao `(x_min, y_min, x_max, y_max)` về ảnh gốc.
+
+        Lấy mẫu 8 điểm (4 góc + 4 trung điểm cạnh) để không bị cắt xén chữ khi có méo phối cảnh hoặc cong.
+        Luôn clamp trong `[0, orig_width]` x `[0, orig_height]` và đảm bảo `x0 < x1, y0 < y1`.
+        """
+        x0, y0, x1, y1 = [float(v) for v in bbox]
+        if x1 < x0:
+            x0, x1 = x1, x0
+        if y1 < y0:
+            y0, y1 = y1, y0
+
+        xm = 0.5 * (x0 + x1)
+        ym = 0.5 * (y0 + y1)
+        sample_pts = [
+            (x0, y0), (xm, y0), (x1, y0),
+            (x1, ym), (x1, y1), (xm, y1),
+            (x0, y1), (x0, ym),
+        ]
+        mapped = [self.map_point_to_original(px, py) for px, py in sample_pts]
+        xs = [p[0] for p in mapped]
+        ys = [p[1] for p in mapped]
+
+        ox0, ox1 = min(xs), max(xs)
+        oy0, oy1 = min(ys), max(ys)
+
+        if padding_ratio > 0.0:
+            bw = max(4.0, ox1 - ox0)
+            bh = max(4.0, oy1 - oy0)
+            pad_x = bw * padding_ratio
+            pad_y = bh * padding_ratio
+            ox0 -= pad_x
+            ox1 += pad_x
+            oy0 -= pad_y
+            oy1 += pad_y
+
+        ix0 = int(max(0, min(self.orig_width - 1, np.floor(ox0))))
+        iy0 = int(max(0, min(self.orig_height - 1, np.floor(oy0))))
+        ix1 = int(max(ix0 + 1, min(self.orig_width, np.ceil(ox1))))
+        iy1 = int(max(iy0 + 1, min(self.orig_height, np.ceil(oy1))))
+
+        # Nếu ix1 chạm biên và ix0 == orig_width - 1 vẫn hợp lệ; đảm bảo không vượt biên
+        ix0 = min(ix0, max(0, self.orig_width - 1))
+        iy0 = min(iy0, max(0, self.orig_height - 1))
+        ix1 = min(max(ix0 + 1, ix1), self.orig_width)
+        iy1 = min(max(iy0 + 1, iy1), self.orig_height)
+        return (ix0, iy0, ix1, iy1)
+
+    def crop_from_original(
+        self,
+        original_img: np.ndarray,
+        bbox_in_processed: Tuple[int, int, int, int],
+        padding_ratio: float = 0.12,
+        upscale_factor: float = 2.0,
+        sharpen: bool = True,
+    ) -> Tuple[np.ndarray, Tuple[int, int, int, int]]:
+        """Cắt đúng vùng lỗi từ ảnh gốc độ phân giải cao, mở rộng lề và phóng to/làm nét cho Agentic Zoom."""
+        orig_bbox = self.map_bbox_to_original(bbox_in_processed, padding_ratio=padding_ratio)
+        x0, y0, x1, y1 = orig_bbox
+        crop = original_img[y0:y1, x0:x1].copy()
+
+        if CV2_AVAILABLE and crop.size > 0:
+            if upscale_factor > 1.0:
+                ch, cw = crop.shape[:2]
+                new_w = max(16, int(round(cw * upscale_factor)))
+                new_h = max(16, int(round(ch * upscale_factor)))
+                crop = cv2.resize(crop, (new_w, new_h), interpolation=cv2.INTER_CUBIC)
+            if sharpen:
+                # Khử nhiễu nhẹ + Unsharp Masking giữ nét chữ in nhiệt
+                blurred = cv2.GaussianBlur(crop, (0, 0), sigmaX=1.2)
+                crop = cv2.addWeighted(crop, 1.45, blurred, -0.45, 0)
+
+        return crop, orig_bbox
+
+
+@dataclass
+class WildEnhanceResult:
+    """Kết quả trả về của WildReceiptEnhancer."""
+    image: np.ndarray
+    original_image: np.ndarray
+    mapper: CoordinateMapper
+    applied_transforms: List[str] = field(default_factory=list)
+    metadata: Dict[str, Any] = field(default_factory=dict)
+
+
+def _order_quad_points(pts: np.ndarray) -> np.ndarray:
+    """Sắp xếp 4 đỉnh tứ giác theo thứ tự: top-left, top-right, bottom-right, bottom-left."""
+    rect = np.zeros((4, 2), dtype=np.float32)
+    s = pts.sum(axis=1)
+    diff = np.diff(pts, axis=1).reshape(-1)
+    rect[0] = pts[np.argmin(s)]      # top-left
+    rect[2] = pts[np.argmax(s)]      # bottom-right
+    rect[1] = pts[np.argmin(diff)]   # top-right
+    rect[3] = pts[np.argmax(diff)]   # bottom-left
+    return rect
+
+
+def detect_receipt_quad(img: np.ndarray) -> Optional[np.ndarray]:
+    """Phát hiện 4 góc của tờ hóa đơn trên nền tương phản (trả về mảng (4, 2) float32 hoặc None)."""
+    if not CV2_AVAILABLE or img is None or img.size == 0:
+        return None
+    h, w = img.shape[:2]
+    if min(h, w) < 120:
+        return None
+
+    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) if len(img.shape) == 3 else img
+    blurred = cv2.GaussianBlur(gray, (5, 5), 0)
+
+    # Kết hợp Otsu threshold và Canny để bắt viền giấy hóa đơn trên nền bàn tối/nhiễu
+    otsu_val, thresh = cv2.threshold(blurred, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+    if otsu_val < 20:
+        return None
+    kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (15, 15))
+    closed = cv2.morphologyEx(thresh, cv2.MORPH_CLOSE, kernel)
+
+    contours, _ = cv2.findContours(closed, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    if not contours:
+        return None
+
+    img_area = float(w * h)
+    for cnt in sorted(contours, key=cv2.contourArea, reverse=True)[:3]:
+        area = float(cv2.contourArea(cnt))
+        if area < 0.15 * img_area or area > 0.94 * img_area:
+            continue
+        peri = cv2.arcLength(cnt, True)
+        approx = cv2.approxPolyDP(cnt, 0.03 * peri, True)
+        if len(approx) == 4 and cv2.isContourConvex(approx):
+            quad = _order_quad_points(approx.reshape(4, 2).astype(np.float32))
+            # Kiểm tra góc nghiêng/biến dạng có đáng kể để cần warp hay không
+            tl, tr, br, bl = quad
+            top_w = float(np.linalg.norm(tr - tl))
+            bot_w = float(np.linalg.norm(br - bl))
+            left_h = float(np.linalg.norm(bl - tl))
+            right_h = float(np.linalg.norm(br - tr))
+            if min(top_w, bot_w, left_h, right_h) < 60.0:
+                continue
+            # Kiểm tra tứ giác không quá gần khung chữ nhật sát viền ảnh
+            margin_touch = (
+                tl[0] < 5 and tl[1] < 5 and br[0] > w - 6 and br[1] > h - 6
+                and abs(top_w - bot_w) < 8 and abs(left_h - right_h) < 8
+            )
+            if margin_touch:
+                continue
+            return quad
+    return None
+
+
+def apply_perspective_correction(
+    img: np.ndarray,
+    quad: Optional[np.ndarray] = None,
+) -> Tuple[np.ndarray, Optional[np.ndarray]]:
+    """Chỉnh phối cảnh 4 điểm (Homography) cho hóa đơn chụp nghiêng/xiên.
+
+    Returns:
+        `(warped_img, H)` với `H` là ma trận 3x3 (`src -> dst`), hoặc `(img, None)` nếu không cần warp.
+    """
+    if not CV2_AVAILABLE:
+        return img, None
+    pts = quad if quad is not None else detect_receipt_quad(img)
+    if pts is None:
+        return img, None
+
+    tl, tr, br, bl = _order_quad_points(np.asarray(pts, dtype=np.float32))
+    width_top = float(np.linalg.norm(tr - tl))
+    width_bot = float(np.linalg.norm(br - bl))
+    max_w = max(64, int(round(max(width_top, width_bot))))
+
+    height_left = float(np.linalg.norm(bl - tl))
+    height_right = float(np.linalg.norm(br - tr))
+    max_h = max(64, int(round(max(height_left, height_right))))
+
+    dst = np.array(
+        [[0.0, 0.0], [max_w - 1.0, 0.0], [max_w - 1.0, max_h - 1.0], [0.0, max_h - 1.0]],
+        dtype=np.float32,
+    )
+    src = np.array([tl, tr, br, bl], dtype=np.float32)
+    H = cv2.getPerspectiveTransform(src, dst)
+    warped = cv2.warpPerspective(
+        img,
+        H,
+        (max_w, max_h),
+        flags=cv2.INTER_CUBIC,
+        borderMode=cv2.BORDER_REPLICATE,
+    )
+    return warped, H
+
+
+def estimate_and_dewarp_vertical(
+    img: np.ndarray,
+    y_offset_curve: Optional[np.ndarray] = None,
+) -> Tuple[np.ndarray, Optional[np.ndarray]]:
+    """Làm phẳng độ cong dọc cơ bản (Basic Polynomial Dewarping) bằng `cv2.remap`.
+
+    Nếu truyền `y_offset_curve` (mảng 1D độ dài `w`), hàm áp dụng trực tiếp `dst[y, x] = src[y + curve[x], x]`.
+    Nếu không truyền, hàm ước lượng độ cong bậc 2 từ các dải chữ ngang trên hóa đơn (chỉ áp dụng khi
+    biên độ cong thực tế nằm trong `[3px, 0.08 * h]`).
+    """
+    if not CV2_AVAILABLE or img is None or img.size == 0:
+        return img, None
+
+    h, w = img.shape[:2]
+    if min(h, w) < 80:
+        return img, None
+
+    curve = y_offset_curve
+    if curve is None:
+        gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) if len(img.shape) == 3 else img
+        if float(np.std(gray)) < 5.0:
+            return img, None
+        # Bắt nét chữ tối trên nền sáng
+        bin_inv = cv2.threshold(gray, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)[1]
+        # Nối các ký tự thành dải ngang
+        kw = max(11, w // 25)
+        horiz = cv2.morphologyEx(bin_inv, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_RECT, (kw, 3)))
+        contours, _ = cv2.findContours(horiz, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+
+        # Thu thập các đường cong tương đối của những dòng chữ dài (> 45% chiều rộng ảnh)
+        sample_xs: List[float] = []
+        sample_dys: List[float] = []
+        for cnt in contours:
+            rx, ry, rw, rh = cv2.boundingRect(cnt)
+            if rw < int(0.45 * w) or rh > int(0.18 * h) or rh < 4:
+                continue
+            mask = np.zeros((rh, rw), dtype=np.uint8)
+            shifted = cnt - np.array([[[rx, ry]]])
+            cv2.drawContours(mask, [shifted], -1, 255, thickness=-1)
+            cols = np.linspace(0, rw - 1, num=12, dtype=int)
+            col_ys: List[float] = []
+            col_xs: List[float] = []
+            for cx in cols:
+                ys = np.where(mask[:, cx] > 0)[0]
+                if len(ys) > 0:
+                    col_xs.append(float(rx + cx))
+                    col_ys.append(float(ry + np.mean(ys)))
+            if len(col_xs) >= 6:
+                mean_y = float(np.mean(col_ys))
+                for cx_v, cy_v in zip(col_xs, col_ys):
+                    sample_xs.append(cx_v)
+                    sample_dys.append(cy_v - mean_y)
+
+        if len(sample_xs) < 18:
+            return img, None
+
+        # Khớp đa thức bậc 2 theo tọa độ chuẩn hóa u in [-1, 1]
+        xs_arr = np.asarray(sample_xs, dtype=np.float64)
+        dys_arr = np.asarray(sample_dys, dtype=np.float64)
+        u = (xs_arr / float(max(1, w - 1))) * 2.0 - 1.0
+        coeffs = np.polyfit(u, dys_arr, deg=2)
+        u_grid = np.linspace(-1.0, 1.0, w, dtype=np.float64)
+        est_curve = np.polyval(coeffs, u_grid)
+        est_curve = est_curve - float(np.mean(est_curve))
+
+        amp = float(np.max(est_curve) - np.min(est_curve))
+        if amp < 3.0 or amp > 0.08 * float(h):
+            return img, None
+        curve = est_curve
+
+    curve_arr = np.asarray(curve, dtype=np.float32).reshape(-1)
+    if len(curve_arr) != w:
+        curve_arr = cv2.resize(curve_arr.reshape(1, -1), (w, 1), interpolation=cv2.INTER_LINEAR).reshape(-1)
+
+    grid_x = np.tile(np.arange(w, dtype=np.float32), (h, 1))
+    grid_y = np.tile(np.arange(h, dtype=np.float32).reshape(-1, 1), (1, w)) + curve_arr.reshape(1, -1)
+
+    dewarped = cv2.remap(
+        img,
+        grid_x,
+        grid_y,
+        interpolation=cv2.INTER_CUBIC,
+        borderMode=cv2.BORDER_REPLICATE,
+    )
+    return dewarped, curve_arr.astype(np.float64)
+
+
+def remove_shadow_and_glare(
+    img: np.ndarray,
+    clahe_clip_limit: float = 2.2,
+    glare_percentile: float = 99.0,
+) -> np.ndarray:
+    """Khử bóng đổ & lóa sáng không phá hủy nét chữ (Non-Destructive LAB Shadow/Glare Removal)."""
+    if not CV2_AVAILABLE or img is None or img.size == 0:
+        return img
+
+    is_color = len(img.shape) == 3
+    if is_color:
+        lab = cv2.cvtColor(img, cv2.COLOR_BGR2LAB)
+        l_chan, a_chan, b_chan = cv2.split(lab)
+        gray = l_chan
+    else:
+        gray = img
+
+    h, w = gray.shape[:2]
+    if min(h, w) < 32 or float(np.std(gray)) < 1.5:
+        return img
+
+    # 1. Nén nhẹ vùng lóa sáng (specular glare) trên ngưỡng phân vị cao
+    hi = float(np.percentile(gray, glare_percentile))
+    if hi > 240.0:
+        gray_f = gray.astype(np.float32)
+        over = np.maximum(0.0, gray_f - 235.0)
+        gray = np.clip(gray_f - 0.35 * over, 0, 255).astype(np.uint8)
+
+    # 2. Ước lượng trường sáng bóng đổ đa thang và chia bù sáng mềm
+    ksize = 51
+    if min(h, w) > 500:
+        sw, sh = max(64, w // 4), max(64, h // 4)
+        small = cv2.resize(gray, (sw, sh), interpolation=cv2.INTER_AREA)
+        bg_small = cv2.GaussianBlur(
+            cv2.dilate(small, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (11, 11))),
+            (ksize, ksize),
+            0,
+        )
+        bg = cv2.resize(bg_small, (w, h), interpolation=cv2.INTER_CUBIC)
+    else:
+        bg = cv2.GaussianBlur(
+            cv2.dilate(gray, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9))),
+            (ksize, ksize),
+            0,
+        )
+    bg = np.clip(bg, 1, 255)
+    div = cv2.divide(gray, bg, scale=255)
+
+    # 3. CLAHE nhẹ bảo toàn 100% nét chữ in nhiệt mờ
+    clahe = cv2.createCLAHE(clipLimit=float(clahe_clip_limit), tileGridSize=(8, 8))
+    enhanced_l = clahe.apply(div)
+
+    if is_color:
+        return cv2.cvtColor(cv2.merge((enhanced_l, a_chan, b_chan)), cv2.COLOR_LAB2BGR)
+    return enhanced_l
+
+
+class WildReceiptEnhancer:
+    """Pipeline tiền xử lý ảnh hóa đơn thực địa (In-the-Wild) kèm CoordinateMapper chuẩn."""
+
+    def __init__(self, options: Optional[WildPreprocessOptions] = None):
+        self.options = options or WildPreprocessOptions()
+
+    def enhance(self, image_input: Union[str, Path, bytes, np.ndarray]) -> WildEnhanceResult:
+        """Thực thi tiền xử lý thực địa và trả về ảnh đã xử lý + ảnh gốc + CoordinateMapper."""
+        if isinstance(image_input, np.ndarray):
+            orig_img = image_input.copy()
+        else:
+            decoded = _decode_image_with_exif(image_input)
+            if decoded is None:
+                raise ValueError("Không thể giải mã ảnh đầu vào trong WildReceiptEnhancer.")
+            orig_img = decoded
+
+        orig_h, orig_w = orig_img.shape[:2]
+        mapper = CoordinateMapper(orig_width=orig_w, orig_height=orig_h)
+        applied: List[str] = []
+        meta: Dict[str, Any] = {
+            "original_size": (orig_w, orig_h),
+            "wild_enabled": self.options.enable_wild_preprocessing,
+        }
+
+        if not self.options.enable_wild_preprocessing or not CV2_AVAILABLE:
+            meta["final_size"] = (orig_w, orig_h)
+            return WildEnhanceResult(
+                image=orig_img.copy(),
+                original_image=orig_img,
+                mapper=mapper,
+                applied_transforms=applied,
+                metadata=meta,
+            )
+
+        img = orig_img.copy()
+
+        # 1. Xoay ngang 90° nếu hóa đơn chụp nằm ngang
+        if self.options.enable_orientation:
+            cur_h, cur_w = img.shape[:2]
+            img, rot_deg = auto_orient_coarse_90(img)
+            if rot_deg == 90:
+                mapper.add_rotate_90_cw(cur_w, cur_h)
+                applied.append("orientation_90cw")
+                meta["orientation_rotated_deg"] = 90
+
+        # 2. Chỉnh phối cảnh 4 điểm (Homography)
+        if self.options.enable_perspective:
+            cur_h, cur_w = img.shape[:2]
+            warped, H = apply_perspective_correction(img)
+            if H is not None:
+                nh, nw = warped.shape[:2]
+                mapper.add_perspective(H, src_size=(cur_w, cur_h), dst_size=(nw, nh))
+                img = warped
+                applied.append(f"perspective_{nw}x{nh}")
+                meta["perspective_applied"] = True
+
+        # 3. Làm phẳng trang cong (Basic Polynomial Dewarping)
+        if self.options.enable_dewarp:
+            cur_h, cur_w = img.shape[:2]
+            dewarped, curve = estimate_and_dewarp_vertical(img)
+            if curve is not None:
+                mapper.add_dewarp_y(curve, width=cur_w, height=cur_h)
+                img = dewarped
+                applied.append("dewarp_vertical")
+                meta["dewarp_amplitude_px"] = round(float(np.max(curve) - np.min(curve)), 2)
+
+        # 4. Khử bóng đổ & lóa sáng cục bộ (không làm thay đổi hệ tọa độ)
+        if self.options.enable_shadow_glare_removal:
+            img = remove_shadow_and_glare(
+                img,
+                clahe_clip_limit=self.options.clahe_clip_limit,
+                glare_percentile=self.options.glare_percentile,
+            )
+            applied.append("shadow_glare_removal")
+
+        fh, fw = img.shape[:2]
+        meta["final_size"] = (fw, fh)
+        return WildEnhanceResult(
+            image=img,
+            original_image=orig_img,
+            mapper=mapper,
+            applied_transforms=applied,
+            metadata=meta,
+        )

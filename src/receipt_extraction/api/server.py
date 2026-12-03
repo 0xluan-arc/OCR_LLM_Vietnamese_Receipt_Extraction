@@ -48,6 +48,11 @@ from receipt_extraction.memory.cms_store import (
     text_to_l2_normalized_vector,
 )
 from receipt_extraction.ocr.factory import get_ocr_engine
+from receipt_extraction.ocr.small_vlm_engine import SmallVLMOCREngine
+from receipt_extraction.pipeline.agentic_loop import (
+    AgenticLoopConfig,
+    AgenticSelfCorrectingPipeline,
+)
 from receipt_extraction.preprocess.image_validator import validate_image
 from receipt_extraction.preprocess.preprocessor import PreprocessOptions, preprocess_receipt_image
 from receipt_extraction.schemas.receipt import (
@@ -207,6 +212,35 @@ def get_sample_image(filename: str):
     return FileResponse(str(target), media_type="image/jpeg")
 
 
+def _build_agentic_pipeline_for_api(
+    ocr_engine: str,
+    extractor: Any,
+    mode: str,
+    enable_preprocessing: bool,
+    include_trace_images: bool,
+) -> AgenticSelfCorrectingPipeline:
+    """Khởi tạo AgenticSelfCorrectingPipeline cho API (tách hàm riêng để dễ mock trong unit test)."""
+    req_name = (ocr_engine or "").lower().strip()
+    if req_name in ("small_vlm", "vlm", "paddleocr_vl", "paddleocr-vl-1.6", "glm_ocr", "glm-ocr", "deepseek_ocr2", "deepseek-ocr-2"):
+        ocr_inst = get_ocr_engine(req_name, fallback_to_tesseract=False)
+    elif mode in ("vlm", "agentic_vlm") and req_name not in ("dummy", "tesseract", "vietocr"):
+        ocr_inst = SmallVLMOCREngine(allow_fallback=True)
+    else:
+        ocr_inst = get_ocr_engine(req_name or config.ocr.engine, fallback_to_tesseract=True)
+
+    return AgenticSelfCorrectingPipeline(
+        ocr_engine=ocr_inst,
+        extractor=extractor,
+        loop_config=AgenticLoopConfig(
+            mode=mode,
+            enable_wild_preprocessing=enable_preprocessing,
+            max_retries=config.agentic.agentic_max_retries,
+            confidence_threshold=config.agentic.agentic_confidence_threshold,
+            include_trace_images=include_trace_images,
+        ),
+    )
+
+
 @app.post("/api/extract")
 def extract_receipt(
     file: UploadFile = File(...),
@@ -214,8 +248,17 @@ def extract_receipt(
     extractor_mode: str = Form("hybrid"),
     enable_lss_retry: bool = Form(True),
     use_layout: bool = Form(False),
+    mode: str = Form("baseline"),
+    enable_preprocessing: bool = Form(False),
+    include_trace_images: bool = Form(False),
 ) -> Dict[str, Any]:
-    """Trích xuất 12 trường thông tin từ ảnh hóa đơn tải lên kèm lớp phủ Bounding Box và Pipeline Trace."""
+    """Trích xuất 12 trường thông tin từ ảnh hóa đơn tải lên kèm lớp phủ Bounding Box và Pipeline Trace.
+
+    Hỗ trợ tương thích ngược 100%:
+    - `mode="baseline"` (mặc định): Chạy đúng luồng cũ, giữ nguyên toàn bộ cấu trúc JSON.
+    - `mode="vlm"` | `"agentic_vlm"`: Kích hoạt Small VLM + Wild Preprocessing + Validator-Guided Agentic Zoom,
+      bổ sung các trường optional `agentic_trace` và `metadata.actual_engine_used`.
+    """
     t0 = time.time()
     if hasattr(file, "file") and hasattr(file.file, "read"):
         image_bytes = file.file.read()
@@ -224,8 +267,143 @@ def extract_receipt(
     if not image_bytes:
         raise HTTPException(status_code=400, detail="Tệp ảnh tải lên rỗng.")
 
-    # 1. Tiền xử lý ảnh & Đánh giá chất lượng (Laplacian blur, resolution)
     val_res = validate_image(image_bytes)
+    raw_mode = mode if isinstance(mode, str) else getattr(mode, "default", "baseline")
+    raw_enable_prep = (
+        enable_preprocessing
+        if isinstance(enable_preprocessing, bool)
+        else bool(getattr(enable_preprocessing, "default", False))
+    )
+    raw_inc_trace_imgs = (
+        include_trace_images
+        if isinstance(include_trace_images, bool)
+        else bool(getattr(include_trace_images, "default", False))
+    )
+    pipeline_mode = (raw_mode or "baseline").lower().strip()
+    if pipeline_mode not in ("baseline", "vlm", "agentic_vlm"):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Tham số mode='{raw_mode}' không hợp lệ. Chỉ chấp nhận: 'baseline', 'vlm', 'agentic_vlm'.",
+        )
+
+    # Nhánh mới: Strategy Pattern cho mode="vlm" | "agentic_vlm" (không ảnh hưởng nhánh baseline cũ)
+    if pipeline_mode in ("vlm", "agentic_vlm"):
+        llm_sub = LLMExtractor(
+            adaptation_mode="few_shot_cms",
+            few_shot_k=2,
+            enable_lss_retry=enable_lss_retry,
+            memory_store=CMS_STORE,
+        )
+        mode_norm_ext = extractor_mode.lower().strip()
+        if mode_norm_ext in ("regex_b1", "regex_baseline", "regex"):
+            ext_inst: Any = RegexBaselineExtractor()
+        elif mode_norm_ext in ("zero_shot", "llm_zero_shot"):
+            ext_inst = LLMExtractor(adaptation_mode="zero_shot", enable_lss_retry=enable_lss_retry, memory_store=CMS_STORE)
+        elif mode_norm_ext in ("few_shot_cms", "llm_few_shot", "few_shot"):
+            ext_inst = LLMExtractor(adaptation_mode="few_shot_cms", few_shot_k=2, enable_lss_retry=enable_lss_retry, memory_store=CMS_STORE)
+        elif mode_norm_ext in ("few_shot_layout", "llm_few_shot_layout"):
+            ext_inst = LLMExtractor(adaptation_mode="few_shot_layout", few_shot_k=2, use_layout=True, enable_lss_retry=enable_lss_retry, memory_store=CMS_STORE)
+        else:
+            ext_inst = HybridNestedExtractor(llm_extractor=llm_sub)
+
+        pipe = _build_agentic_pipeline_for_api(
+            ocr_engine=ocr_engine,
+            extractor=ext_inst,
+            mode=pipeline_mode,
+            enable_preprocessing=raw_enable_prep,
+            include_trace_images=raw_inc_trace_imgs,
+        )
+        run_out = pipe.run(
+            image_bytes,
+            mode=pipeline_mode,
+            enable_wild_preprocessing=raw_enable_prep,
+            include_trace_images=raw_inc_trace_imgs,
+        )
+        res = run_out.result
+        ocr_res = run_out.ocr_result
+        proc_bytes = image_bytes
+        try:
+            import cv2
+            if run_out.processed_image is not None:
+                ok_enc, buf = cv2.imencode(".jpg", run_out.processed_image)
+                if ok_enc:
+                    proc_bytes = buf.tobytes()
+        except Exception:
+            pass
+
+        boxed_bytes = draw_ocr_bounding_boxes(proc_bytes, ocr_res.lines) if ocr_res.lines else proc_bytes
+        boxed_base64 = f"data:image/jpeg;base64,{base64.b64encode(boxed_bytes).decode('utf-8')}"
+        lines_data = [
+            {
+                "text": ln.text,
+                "confidence": round(ln.confidence or 0.9, 2),
+                "bbox": [ln.bounding_box.x_min, ln.bounding_box.y_min, ln.bounding_box.x_max, ln.bounding_box.y_max]
+                if ln.bounding_box
+                else None,
+            }
+            for ln in ocr_res.lines
+        ]
+
+        trace_steps_vlm: List[Dict[str, Any]] = [
+            {
+                "step": 1,
+                "name": "In-the-Wild CV Preprocessing" if enable_preprocessing else "Tiền xử lý ảnh tiêu chuẩn",
+                "duration_ms": 0.0,
+                "status": "success",
+                "details": f"Transforms: {', '.join(run_out.preprocess_transforms) or 'none'}",
+            },
+            {
+                "step": 2,
+                "name": f"Document OCR ({res.metadata.actual_engine_used or res.metadata.ocr_engine})",
+                "duration_ms": round(ocr_res.processing_time_sec * 1000, 2),
+                "status": "success" if ocr_res.is_success else "error",
+                "details": f"Engine thực tế: {res.metadata.actual_engine_used} | {len(ocr_res.lines)} dòng chữ.",
+            },
+            {
+                "step": 3,
+                "name": f"Agentic Pipeline ({pipeline_mode})",
+                "duration_ms": round(res.metadata.processing_time_sec * 1000, 2),
+                "status": "warning" if res.metadata.needs_human_review else "success",
+                "details": f"Retries: {res.metadata.retry_count} | Rollbacks: {run_out.best_state_rollbacks} | Hợp lệ: {res.is_valid}",
+            },
+        ]
+
+        return {
+            "success": res.success,
+            "receipt_data": res.data.model_dump(),
+            "is_valid": res.is_valid,
+            "needs_human_review": res.metadata.needs_human_review,
+            "validation_issues": [
+                {
+                    "code": iss.code,
+                    "field_name": iss.field_name,
+                    "message": iss.message,
+                    "severity": iss.severity.value,
+                }
+                for iss in res.validation_issues
+            ],
+            "metadata": {
+                "method": res.metadata.method,
+                "ocr_engine": res.metadata.ocr_engine,
+                "actual_engine_used": res.metadata.actual_engine_used or res.metadata.ocr_engine,
+                "adaptation_mode": res.metadata.adaptation_mode,
+                "pipeline_mode": pipeline_mode,
+                "total_elapsed_sec": round(time.time() - t0, 3),
+                "input_tokens": res.metadata.input_tokens,
+                "output_tokens": res.metadata.output_tokens,
+                "retry_count": res.metadata.retry_count,
+            },
+            "actual_engine_used": res.metadata.actual_engine_used or res.metadata.ocr_engine,
+            "agentic_trace": run_out.agentic_trace,
+            "ocr_lines": lines_data,
+            "image_boxed_base64": boxed_base64,
+            "image_width": val_res.width,
+            "image_height": val_res.height,
+            "blur_score": round(val_res.blur_score, 1),
+            "pipeline_trace": trace_steps_vlm,
+        }
+
+    # 1. Tiền xử lý ảnh & Đánh giá chất lượng (Luồng Baseline cũ giữ nguyên 100%)
     processed_bytes = image_bytes
     prep_meta = {}
     try:

@@ -111,6 +111,23 @@ class LLMSettings:
 
 
 @dataclass
+class AgenticVLMSettings:
+    """Cấu hình cho kiến trúc Agentic Self-Correcting Document AI (tương thích ngược 100%)."""
+    pipeline_mode: str = field(default_factory=lambda: os.getenv("PIPELINE_MODE", "baseline").lower())
+    enable_wild_preprocessing: bool = field(default_factory=lambda: get_env_bool("ENABLE_WILD_PREPROCESSING", False))
+    vlm_backend: str = field(default_factory=lambda: os.getenv("VLM_BACKEND", "ollama").lower())
+    vlm_model: str = field(default_factory=lambda: os.getenv("VLM_MODEL", "glm-ocr"))
+    vlm_base_url: str = field(default_factory=lambda: os.getenv("VLM_BASE_URL", "http://localhost:11434"))
+    vlm_api_key: Optional[str] = field(default_factory=lambda: os.getenv("VLM_API_KEY"))
+    vlm_timeout_sec: int = field(default_factory=lambda: get_env_int("VLM_TIMEOUT_SEC", 120))
+    vlm_allow_fallback: bool = field(default_factory=lambda: get_env_bool("VLM_ALLOW_FALLBACK", True))
+    vlm_max_vram_gb: float = field(default_factory=lambda: get_env_float("VLM_MAX_VRAM_GB", 6.0))
+    agentic_max_retries: int = field(default_factory=lambda: get_env_int("AGENTIC_MAX_RETRIES", 2))
+    agentic_confidence_threshold: float = field(default_factory=lambda: get_env_float("AGENTIC_CONF_THRESHOLD", 0.65))
+    include_trace_images: bool = field(default_factory=lambda: get_env_bool("INCLUDE_TRACE_IMAGES", False))
+
+
+@dataclass
 class AppConfig:
     """Cấu hình tổng thể của ứng dụng."""
     app_env: str = field(default_factory=lambda: os.getenv("APP_ENV", "development"))
@@ -119,6 +136,7 @@ class AppConfig:
     image: ImageValidationSettings = field(default_factory=ImageValidationSettings)
     ocr: OCRSettings = field(default_factory=OCRSettings)
     llm: LLMSettings = field(default_factory=LLMSettings)
+    agentic: AgenticVLMSettings = field(default_factory=AgenticVLMSettings)
 
 
 # Khởi tạo singleton config

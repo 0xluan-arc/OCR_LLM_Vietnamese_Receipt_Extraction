@@ -1,0 +1,30 @@
+stage,module,dataset,improved_method,metric_name,metric_value,unit,delta_vs_internal_baseline,source_report
+MT2,OCR + Preprocessing,MC-OCR Mobile Subset (N=20),Tesseract 5 + Prep (Illum+CLAHE+Deskew),CER,50.91,%,-45.84% rel vs Raw,experiments/ocr_engine_benchmark_mt2.md
+MT2,OCR + Preprocessing,MC-OCR Mobile Subset (N=20),Tesseract 5 + Prep (Illum+CLAHE+Deskew),WER,86.82,%,-43.86% rel vs Raw,experiments/ocr_engine_benchmark_mt2.md
+MT2,OCR + Preprocessing,MC-OCR Mobile Subset (N=20),PaddleOCR + VietOCR + Prep (off-the-shelf),CER,38.22,%,-59.34% rel vs Raw,experiments/ocr_engine_benchmark_mt2.md
+MT2,OCR + Preprocessing,MC-OCR Mobile Subset (N=20),PaddleOCR + VietOCR + Prep (off-the-shelf),WER,52.06,%,-66.33% rel vs Raw,experiments/ocr_engine_benchmark_mt2.md
+MT2,OCR + Preprocessing,MC-OCR Mobile Subset (N=20),PaddleOCR + VietOCR + Prep (off-the-shelf),Mean Latency,1541,ms,+241ms vs Raw,experiments/ocr_engine_benchmark_mt2.md
+MT3-MT4,KIE Improved 1,Vietnamese Receipts (N=20),B3 LLM + Delta-Rule CMS (LSS Off),4-field Micro-F1,70.06,%,+1.53 pp vs B2,experiments/end_to_end_real_receipts_mt3_mt4.md
+MT3-MT4,KIE Improved 1,Vietnamese Receipts (N=20),B3 LLM + Delta-Rule CMS (LSS Off),12-field Micro-F1,72.85,%,+9.10 pp vs B2,experiments/end_to_end_real_receipts_mt3_mt4.md
+MT3-MT4,KIE Improved 1,Vietnamese Receipts (N=20),B3 LLM + Delta-Rule CMS (LSS Off),Item Line-F1,47.06,%,+29.03 pp vs B2,experiments/end_to_end_real_receipts_mt3_mt4.md
+MT3-MT4,KIE Improved 1,Vietnamese Receipts (N=20),B3 LLM + Delta-Rule CMS (LSS Off),Math Error Rate,50.00,%,-30.00 pp vs B2,experiments/end_to_end_real_receipts_mt3_mt4.md
+MT3-MT4,KIE Improved 1,Vietnamese Receipts (N=20),B3 LLM + Delta-Rule CMS (LSS Off),Hallucination Rate,5.29,%,-6.69 pp vs B2,experiments/end_to_end_real_receipts_mt3_mt4.md
+MT3-MT4,KIE Improved 2,Vietnamese Receipts (N=20),B4 LLM + Delta-Rule CMS + LSS,4-field Micro-F1,91.25,%,+22.72 pp vs B2,experiments/end_to_end_real_receipts_mt3_mt4.md
+MT3-MT4,KIE Improved 2,Vietnamese Receipts (N=20),B4 LLM + Delta-Rule CMS + LSS,12-field Micro-F1,90.31,%,+26.56 pp vs B2,experiments/end_to_end_real_receipts_mt3_mt4.md
+MT3-MT4,KIE Improved 2,Vietnamese Receipts (N=20),B4 LLM + Delta-Rule CMS + LSS,Item Line-F1,77.08,%,+59.05 pp vs B2,experiments/end_to_end_real_receipts_mt3_mt4.md
+MT3-MT4,KIE Improved 2,Vietnamese Receipts (N=20),B4 LLM + Delta-Rule CMS + LSS,Math Error Rate,25.00,%,-55.00 pp vs B2,experiments/end_to_end_real_receipts_mt3_mt4.md
+MT3-MT4,KIE Improved 2,Vietnamese Receipts (N=20),B4 LLM + Delta-Rule CMS + LSS,Hallucination Rate,2.86,%,-9.12 pp vs B2,experiments/end_to_end_real_receipts_mt3_mt4.md
+MT3-MT4,KIE Full System,Vietnamese Receipts (N=20),Full Nested-KIE (Hybrid Router + CMS + LSS),4-field Micro-F1,91.25,%,+22.72 pp vs B2 (+6.09 vs B1),experiments/end_to_end_real_receipts_mt3_mt4.md
+MT3-MT4,KIE Full System,Vietnamese Receipts (N=20),Full Nested-KIE (Hybrid Router + CMS + LSS),12-field Micro-F1,92.72,%,+28.97 pp vs B2 (+5.11 vs B1),experiments/end_to_end_real_receipts_mt3_mt4.md
+MT3-MT4,KIE Full System,Vietnamese Receipts (N=20),Full Nested-KIE (Hybrid Router + CMS + LSS),12-field Macro-F1,92.93,%,+28.84 pp vs B2 (+4.89 vs B1),experiments/end_to_end_real_receipts_mt3_mt4.md
+MT3-MT4,KIE Full System,Vietnamese Receipts (N=20),Full Nested-KIE (Hybrid Router + CMS + LSS),Item Line-F1,79.17,%,+61.14 pp vs B2,experiments/end_to_end_real_receipts_mt3_mt4.md
+MT3-MT4,KIE Full System,Vietnamese Receipts (N=20),Full Nested-KIE (Hybrid Router + CMS + LSS),Financial 4-field F1 (subtotal/discount/vat/total),100.00,%,100% exact on all 4 money fields,experiments/end_to_end_real_receipts_mt3_mt4.md
+MT3-MT4,KIE Full System,Vietnamese Receipts (N=20),Full Nested-KIE (Hybrid Router + CMS + LSS),Math Error Rate,20.00,%,-60.00 pp vs B2 (-5.00 vs B1),experiments/end_to_end_real_receipts_mt3_mt4.md
+MT3-MT4,KIE Full System,Vietnamese Receipts (N=20),Full Nested-KIE (Hybrid Router + CMS + LSS),Hallucination Rate,1.44,%,-10.54 pp vs B2,experiments/end_to_end_real_receipts_mt3_mt4.md
+MT3-MT4,KIE Full System,Vietnamese Receipts (N=20),Full Nested-KIE (Hybrid Router + CMS + LSS),E2E Latency (incl. OCR),3880,ms,-3360 ms vs B2,experiments/end_to_end_real_receipts_mt3_mt4.md
+Theory,CMS Memory,Receipt Memory (N=30 d=128),Delta Rule (Eq. 65),MSE,0.283675,mse,-89.25% vs Hebbian,experiments/nested_learning_theoretical_proof.md
+Theory,CMS Memory,Receipt Memory (N=30 d=128),Delta Rule (Eq. 65),Top-1 Accuracy (sigma=0.05),55.60,%,+40.00 pp vs Hebbian,experiments/nested_learning_theoretical_proof.md
+Theory,CMS Memory,Receipt Memory (N=30 d=128),Delta + Omega Rule (Eq. 68),MSE,0.265565,mse,-89.94% vs Hebbian,experiments/nested_learning_theoretical_proof.md
+Theory,CMS Memory,Receipt Memory (N=30 d=128),Delta + Omega Rule (Eq. 68),Top-1 Accuracy (sigma=0.05),58.90,%,+43.30 pp vs Hebbian,experiments/nested_learning_theoretical_proof.md
+Theory,Continual Learning,Continual Learning (3 domains),MultiScale_Muon_M3,Forgetting Rate,30.00,%,-20.00 pp vs SGD,experiments/nested_learning_theoretical_proof.md
+Theory,Continual Learning,Continual Learning (3 domains),MultiScale_Muon_M3,Avg Final Accuracy,60.00,%,-6.70 pp vs SGD (Stability-Plasticity),experiments/nested_learning_theoretical_proof.md
