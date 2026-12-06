@@ -120,14 +120,25 @@
 
                 <div class="grid grid-cols-2 gap-2 text-xs">
                     <div>
+                        <label class="text-slate-400 mb-1 block">Pipeline Mode (2026):</label>
+                        <select id="select-pipeline-mode" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white focus:outline-none focus:border-brand-500">
+                            <option value="baseline" selected>Baseline (Luồng cũ chuẩn)</option>
+                            <option value="vlm">Small VLM (Single Pass)</option>
+                            <option value="agentic_vlm">Agentic Self-Correcting Zoom</option>
+                        </select>
+                    </div>
+                    <div>
                         <label class="text-slate-400 mb-1 block">OCR Engine:</label>
                         <select id="select-ocr-engine" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white focus:outline-none focus:border-brand-500">
                             <option value="tesseract" selected>Tesseract 5 (Tiếng Việt)</option>
                             <option value="paddleocr">PaddleOCR + VietOCR (VGG-Seq2Seq)</option>
                             <option value="vietocr">VietOCR (vgg_transformer)</option>
+                            <option value="glm_ocr">Small VLM: GLM-OCR (0.9B)</option>
+                            <option value="paddleocr_vl">Small VLM: PaddleOCR-VL-1.6 (0.9B)</option>
+                            <option value="deepseek_ocr2">Small VLM: DeepSeek-OCR 2 (4-bit)</option>
                         </select>
                     </div>
-                    <div>
+                    <div class="col-span-2">
                         <label class="text-slate-400 mb-1 block">Cấp độ KIE:</label>
                         <select id="select-extractor-mode" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white focus:outline-none focus:border-brand-500">
                             <option value="hybrid" selected>Hybrid (Fast-Path -> LLM)</option>
@@ -136,6 +147,18 @@
                             <option value="regex_b1">Regex Baseline B1</option>
                         </select>
                     </div>
+                </div>
+
+                <!-- WILD PREPROCESSING & HITL TRACE IMAGE TOGGLES -->
+                <div class="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-800/80 text-xs">
+                    <label class="flex items-center gap-1.5 text-sky-300 cursor-pointer" title="Orientation 90° + Perspective + Dewarp + Shadow/Glare Removal">
+                        <input type="checkbox" id="toggle-wild-prep" class="rounded bg-slate-800 border-slate-700 text-sky-500 focus:ring-0">
+                        <span>Wild CV Preprocessing</span>
+                    </label>
+                    <label class="flex items-center gap-1.5 text-amber-300 cursor-pointer" title="Đính kèm ảnh crop vùng lỗi dạng base64 trong Agentic Zoom Trace">
+                        <input type="checkbox" id="toggle-trace-images" checked class="rounded bg-slate-800 border-slate-700 text-amber-500 focus:ring-0">
+                        <span>Ảnh Crop HITL</span>
+                    </label>
                 </div>
 
                 <!-- SAMPLE SELECTOR OR DROPZONE -->
@@ -319,14 +342,32 @@
 
             <!-- PIPELINE TRACE (NESTED LEARNING PROGRESS) -->
             <div class="bg-cardBg border border-borderCol rounded-2xl p-4 shadow-sm">
-                <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">
-                    Nhật ký Đa cấp Nested Learning (Multi-scale Trace)
-                </h2>
+                <div class="flex items-center justify-between mb-2">
+                    <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                        Nhật ký Đa cấp Nested Learning (Multi-scale Trace)
+                    </h2>
+                    <span id="badge-actual-engine" class="hidden text-[11px] font-mono px-2 py-0.5 rounded bg-sky-950/60 text-sky-300 border border-sky-700/40">
+                        Engine: —
+                    </span>
+                </div>
                 <div id="pipeline-trace-container" class="space-y-1.5 text-xs">
                     <div class="p-2 rounded bg-slate-900 border border-slate-800 text-slate-400">
                         Chưa có lịch sử suy luận.
                     </div>
                 </div>
+            </div>
+
+            <!-- AGENTIC ZOOM TRACE & HITL CROP INSPECTOR (2026) -->
+            <div id="agentic-trace-card" class="hidden bg-cardBg border border-amber-500/30 rounded-2xl p-4 shadow-sm">
+                <div class="flex items-center justify-between mb-2">
+                    <h2 class="text-xs font-semibold uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
+                        <span>🔍</span> Nhật ký Agentic Zoom &amp; HITL Crop Inspector
+                    </h2>
+                    <span id="agentic-trace-count" class="text-[11px] font-mono px-2 py-0.5 rounded bg-amber-950/60 text-amber-300 border border-amber-700/40">
+                        0 bước
+                    </span>
+                </div>
+                <div id="agentic-trace-container" class="space-y-2.5 text-xs"></div>
             </div>
 
             <!-- ACTION BAR -->
@@ -420,6 +461,9 @@
             fd.append("ocr_engine", document.getElementById("select-ocr-engine").value);
             fd.append("extractor_mode", document.getElementById("select-extractor-mode").value);
             fd.append("enable_lss_retry", document.getElementById("toggle-lss-retry").checked);
+            fd.append("mode", document.getElementById("select-pipeline-mode").value);
+            fd.append("enable_preprocessing", document.getElementById("toggle-wild-prep").checked);
+            fd.append("include_trace_images", document.getElementById("toggle-trace-images").checked);
 
             try {
                 const resp = await fetch("/api/extract", {
@@ -513,7 +557,13 @@
             ocrPanel.innerHTML = data.ocr_lines.map((l, i) => `<div><span class="text-slate-500">#${i+1} [${Math.round(l.confidence*100)}%]</span> ${l.text}</div>`).join('');
             rawOcrText = data.ocr_lines.map(l => l.text).join('\n');
 
-            // 7. Hiển thị Pipeline Trace
+            // 7. Hiển thị Pipeline Trace & actual_engine_used
+            const actualEng = data.actual_engine_used || (data.metadata && data.metadata.actual_engine_used) || (data.metadata && data.metadata.ocr_engine);
+            const actualBadge = document.getElementById("badge-actual-engine");
+            if (actualEng && actualBadge) {
+                actualBadge.innerText = `Engine thực tế: ${actualEng}`;
+                actualBadge.classList.remove("hidden");
+            }
             const traceContainer = document.getElementById("pipeline-trace-container");
             traceContainer.innerHTML = data.pipeline_trace.map(t => `
                 <div class="p-2 rounded bg-slate-900/90 border border-slate-800 flex items-start justify-between">
@@ -524,6 +574,48 @@
                     <span class="font-mono text-slate-500">${t.duration_ms} ms</span>
                 </div>
             `).join('');
+
+            // 8. Hiển thị Agentic Zoom Trace & Ảnh Crop HITL (nếu có)
+            const agenticCard = document.getElementById("agentic-trace-card");
+            const agenticContainer = document.getElementById("agentic-trace-container");
+            const agenticCount = document.getElementById("agentic-trace-count");
+            const aTrace = Array.isArray(data.agentic_trace) ? data.agentic_trace : [];
+            if (agenticCard && agenticContainer) {
+                if (aTrace.length > 0) {
+                    agenticCard.classList.remove("hidden");
+                    if (agenticCount) agenticCount.innerText = `${aTrace.length} vùng Zoom`;
+                    agenticContainer.innerHTML = aTrace.map(step => {
+                        const statusBadge = step.accepted
+                            ? `<span class="px-1.5 py-0.5 rounded bg-emerald-950/70 text-emerald-300 border border-emerald-600/40 font-mono text-[10px]">ACCEPTED</span>`
+                            : `<span class="px-1.5 py-0.5 rounded bg-rose-950/70 text-rose-300 border border-rose-600/40 font-mono text-[10px]">ROLLED BACK</span>`;
+                        const fbBadge = step.used_fallback_region
+                            ? `<span class="px-1.5 py-0.5 rounded bg-sky-950/70 text-sky-300 border border-sky-600/40 font-mono text-[10px]">Fallback 30% đáy</span>`
+                            : "";
+                        const cropHtml = step.crop_base64
+                            ? `<img src="${step.crop_base64}" alt="Zoom Crop" class="mt-2 max-h-28 rounded border border-slate-700 bg-slate-950 object-contain">`
+                            : "";
+                        return `
+                            <div class="p-2.5 rounded-lg bg-slate-900/90 border border-slate-800 space-y-1">
+                                <div class="flex flex-wrap items-center justify-between gap-2">
+                                    <span class="font-semibold text-amber-200">Lượt #${step.retry_step} • ${step.anomaly_code} (${step.field_name || 'general'})</span>
+                                    <div class="flex items-center gap-1.5">${fbBadge}${statusBadge}</div>
+                                </div>
+                                <div class="text-slate-400">${step.reason || ''}</div>
+                                <div class="font-mono text-[11px] text-slate-300">
+                                    BBox gốc: [${(step.original_bbox || []).join(', ')}] &bull; Score: ${step.score_before} &rarr; ${step.score_after}
+                                </div>
+                                <div class="font-mono text-[11px] text-emerald-300 bg-slate-950/80 px-2 py-1 rounded border border-slate-800">
+                                    Re-OCR: ${step.zoom_ocr_text || '(trống)'}
+                                </div>
+                                ${cropHtml}
+                            </div>
+                        `;
+                    }).join('');
+                } else {
+                    agenticCard.classList.add("hidden");
+                    agenticContainer.innerHTML = "";
+                }
+            }
         }
 
         // Bảng danh sách mặt hàng có thể sửa trực tiếp
@@ -636,7 +728,10 @@
             const labelMap = {
                 "tesseract": "Tesseract 5",
                 "paddleocr": "PaddleOCR + VietOCR",
-                "vietocr": "VietOCR"
+                "vietocr": "VietOCR",
+                "glm_ocr": "GLM-OCR (0.9B)",
+                "paddleocr_vl": "PaddleOCR-VL-1.6",
+                "deepseek_ocr2": "DeepSeek-OCR 2"
             };
             document.getElementById("cur-ocr-label").innerText = labelMap[e.target.value] || e.target.value;
             if (currentUploadedBlob) {
@@ -644,9 +739,14 @@
             }
         });
 
-        document.getElementById("select-extractor-mode").addEventListener("change", () => {
-            if (currentUploadedBlob) {
-                runExtraction(currentUploadedBlob, currentUploadedName);
+        ["select-extractor-mode", "select-pipeline-mode", "toggle-wild-prep"].forEach((id) => {
+            const el = document.getElementById(id);
+            if (el) {
+                el.addEventListener("change", () => {
+                    if (currentUploadedBlob) {
+                        runExtraction(currentUploadedBlob, currentUploadedName);
+                    }
+                });
             }
         });
 

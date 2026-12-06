@@ -275,3 +275,20 @@ def test_ablation_end_to_end_exports_md_csv_and_jsonl(tmp_path: Path):
     with (out_dir / "ablation_summary.csv").open("r", encoding="utf-8") as f:
         rows = list(csv.DictReader(f))
     assert len(rows) == 3
+
+
+def test_web_studio_ui_exposes_agentic_vlm_controls():
+    """Kiểm chứng giao diện Web Studio (GET /) đã có đủ điều khiển Pipeline Mode, Wild Prep và Agentic Zoom Trace."""
+    resp = api_server.serve_index_html()
+    assert resp.status_code == 200
+    html = resp.body.decode("utf-8")
+    for elem_id in (
+        "select-pipeline-mode",
+        "toggle-wild-prep",
+        "toggle-trace-images",
+        "agentic-trace-card",
+        "agentic-trace-container",
+        "badge-actual-engine",
+    ):
+        assert elem_id in html, f"Thiếu phần tử UI '{elem_id}' trong index.html"
+

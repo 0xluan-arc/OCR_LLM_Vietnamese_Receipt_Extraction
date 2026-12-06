@@ -47,6 +47,51 @@ Hãy đọc toàn bộ ảnh hóa đơn theo đúng thứ tự đọc tự nhiê
 }
 Chỉ xuất JSON hợp lệ, không thêm lời giải thích."""
 
+COMPACT_MARKDOWN_OCR_PROMPT = """Đọc CHÍNH XÁC toàn bộ chữ và con số trên ảnh hóa đơn bán lẻ Việt Nam này từ dòng đầu tiên đến dòng cuối cùng (tên cửa hàng, địa chỉ, SĐT, MST, ngày giờ, từng dòng mặt hàng gồm tên/SL/đơn giá/thành tiền, Tạm tính, Giảm giá, VAT và TỔNG CỘNG thanh toán).
+Quy tắc:
+- Giữ nguyên từng dòng rõ ràng, giữ đúng dấu tiếng Việt và đúng chữ số tiền tệ.
+- Chỉ xuất thẳng nội dung văn bản đọc được, KHÔNG giải thích, KHÔNG bọc JSON tọa độ."""
+
+ZOOM_CROP_OCR_PROMPT = """Đọc CHÍNH XÁC toàn bộ chữ và con số trong vùng ảnh hóa đơn được phóng to này (đặc biệt chú ý các số tiền, Tạm tính, VAT, Tổng cộng).
+Chỉ xuất nguyên văn từng dòng chữ và số đọc được, không thêm lời giải thích."""
+
+_SPECIALIZED_BBOX_VLM_HINTS = ("paddleocr-vl", "paddleocr_vl", "glm-ocr", "glm_ocr", "deepseek-ocr", "deepseek_ocr")
+
+
+def _select_default_prompt_for_model(model_name: str, output_mode: str = "auto") -> str:
+    """Chọn prompt tối ưu theo loại model để tránh cắt cụt dòng TỔNG CỘNG và tăng tốc suy luận."""
+    mode = (output_mode or "auto").lower().strip()
+    if mode == "structured_json":
+        return DEFAULT_VLM_OCR_PROMPT
+    if mode == "compact_markdown":
+        return COMPACT_MARKDOWN_OCR_PROMPT
+    m_low = (model_name or "").lower()
+    if any(hint in m_low for hint in _SPECIALIZED_BBOX_VLM_HINTS):
+        return DEFAULT_VLM_OCR_PROMPT
+    return COMPACT_MARKDOWN_OCR_PROMPT
+
+
+def _resize_image_bytes_for_vlm(raw_bytes: bytes, max_side: int = 1024) -> bytes:
+    """Thu gọn ảnh vượt quá `max_side` để giảm ~60% vision tokens trên VLM 3B mà vẫn giữ nét chữ rõ."""
+    if max_side <= 0:
+        return raw_bytes
+    try:
+        import cv2
+        import numpy as np
+        arr = np.frombuffer(raw_bytes, dtype=np.uint8)
+        img = cv2.imdecode(arr, cv2.IMREAD_COLOR)
+        if img is None:
+            return raw_bytes
+        h, w = img.shape[:2]
+        if max(h, w) <= max_side:
+            return raw_bytes
+        scale = float(max_side) / float(max(h, w))
+        resized = cv2.resize(img, (max(32, int(round(w * scale))), max(32, int(round(h * scale)))), interpolation=cv2.INTER_AREA)
+        ok, buf = cv2.imencode(".jpg", resized, [int(cv2.IMWRITE_JPEG_QUALITY), 90])
+        return buf.tobytes() if ok else raw_bytes
+    except Exception:
+        return raw_bytes
+
 
 def _extract_image_bytes_and_size(
     image_input: Union[str, Path, bytes, Any]
@@ -336,6 +381,8 @@ class SmallVLMOCREngine(BaseOCREngine):
         fallback_engine_name: str = "tesseract",
         fallback_engine: Optional[BaseOCREngine] = None,
         coord_space: str = "auto",
+        output_mode: str = "auto",
+        max_image_side: int = 1024,
         timeout_sec: Optional[int] = None,
         custom_infer_fn: Optional[Callable[[bytes, str], str]] = None,
         custom_http_fn: Optional[Callable[[str, Dict[str, Any], Dict[str, str], int], Dict[str, Any]]] = None,
@@ -350,6 +397,8 @@ class SmallVLMOCREngine(BaseOCREngine):
         self.fallback_engine_name = fallback_engine_name
         self._fallback_engine = fallback_engine
         self.coord_space = coord_space
+        self.output_mode = output_mode
+        self.max_image_side = int(max_image_side)
         self.timeout_sec = int(timeout_sec or config.agentic.vlm_timeout_sec or 120)
         self.custom_infer_fn = custom_infer_fn
         self.custom_http_fn = custom_http_fn
@@ -408,11 +457,12 @@ class SmallVLMOCREngine(BaseOCREngine):
 
         return False, f"Backend '{self.backend}' chưa được hỗ trợ."
 
-    def _infer_via_backend(self, image_bytes: bytes, prompt: str) -> str:
+    def _infer_via_backend(self, image_bytes: bytes, prompt: str, num_predict: int = 1024) -> str:
         if self.custom_infer_fn is not None:
             return self.custom_infer_fn(image_bytes, prompt)
 
-        b64_img = base64.b64encode(image_bytes).decode("utf-8")
+        vlm_bytes = _resize_image_bytes_for_vlm(image_bytes, max_side=self.max_image_side)
+        b64_img = base64.b64encode(vlm_bytes).decode("utf-8")
 
         if self.backend == "ollama":
             url = f"{self.base_url}/api/chat"
@@ -426,7 +476,7 @@ class SmallVLMOCREngine(BaseOCREngine):
                         "images": [b64_img],
                     }
                 ],
-                "options": {"temperature": 0.0},
+                "options": {"temperature": 0.0, "num_predict": int(num_predict)},
             }
             resp = self._http_post_json(url, payload)
             return str((resp.get("message") or {}).get("content") or resp.get("response") or "")
@@ -487,6 +537,7 @@ class SmallVLMOCREngine(BaseOCREngine):
         self,
         image_input: Union[str, Path, bytes, Any],
         prompt: Optional[str] = None,
+        is_zoom_crop: bool = False,
     ) -> OCRResult:
         """Nhận dạng tài liệu bằng Small VLM và chuẩn hóa về OCRResult (markdown_text + pixel bbox/polygon)."""
         t0 = time.time()
@@ -502,8 +553,15 @@ class SmallVLMOCREngine(BaseOCREngine):
             if not ok:
                 return self._run_fallback(image_input, reason=avail_msg or "Backend không khả dụng")
 
+        effective_prompt = (
+            prompt
+            if prompt is not None
+            else (ZOOM_CROP_OCR_PROMPT if is_zoom_crop else _select_default_prompt_for_model(self.model_name, self.output_mode))
+        )
+        num_predict = 256 if is_zoom_crop else 1024
+
         try:
-            raw_out = self._infer_via_backend(img_bytes, prompt or DEFAULT_VLM_OCR_PROMPT)
+            raw_out = self._infer_via_backend(img_bytes, effective_prompt, num_predict=num_predict)
             markdown_text, lines = parse_vlm_ocr_output(
                 raw_out,
                 img_w=img_w,

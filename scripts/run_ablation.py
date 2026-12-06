@@ -268,6 +268,19 @@ def build_ablation_pipeline(
             ),
         )
 
+    if cfg == "agentic_classic":
+        ocr_eng = baseline_ocr_engine or get_ocr_engine(config.ocr.engine, fallback_to_tesseract=True)
+        return AgenticSelfCorrectingPipeline(
+            ocr_engine=ocr_eng,
+            extractor=ext,
+            loop_config=AgenticLoopConfig(
+                mode="agentic_vlm",
+                enable_wild_preprocessing=True,
+                max_retries=config.agentic.agentic_max_retries,
+                include_trace_images=False,
+            ),
+        )
+
     if allow_vlm_fallback:
         raise ValueError(
             "Ràng buộc thực nghiệm: run_ablation.py BẮT BUỘC allow_vlm_fallback=False cho mọi cấu hình VLM!"
@@ -435,6 +448,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--limit", type=int, default=None, help="Giới hạn N ảnh để smoke test nhanh")
     parser.add_argument("--vlm-model", type=str, default=config.agentic.vlm_model, help="Tên Small VLM model (vd: glm-ocr, paddleocr-vl-1.6)")
     parser.add_argument("--vlm-backend", type=str, default=config.agentic.vlm_backend, help="Backend VLM (ollama | openai_compatible | vllm)")
+    parser.add_argument(
+        "--configs",
+        nargs="+",
+        default=["baseline", "wild_prep_vlm", "agentic_vlm"],
+        help="Danh sách cấu hình cần chạy (mặc định: baseline wild_prep_vlm agentic_vlm; có thể chọn thêm agentic_classic)",
+    )
     args = parser.parse_args(argv)
 
     samples = load_dataset_samples(args.dataset, limit=args.limit)
@@ -442,12 +461,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         print(f"[ERROR] Không tìm thấy mẫu ảnh nào trong: {args.dataset}")
         return 1
 
-    print(f"[Ablation] Bắt đầu đánh giá {len(samples)} ảnh | VLM={args.vlm_model} (allow_fallback=False)")
+    print(f"[Ablation] Bắt đầu đánh giá {len(samples)} ảnh | Configs={args.configs} | VLM={args.vlm_model} (allow_fallback=False)")
     summary = run_ablation_study(
         samples=samples,
         output_dir=args.output_dir,
         vlm_model=args.vlm_model,
         vlm_backend=args.vlm_backend,
+        configs_to_run=args.configs,
     )
     print(f"[Ablation] Hoàn tất! Kết quả lưu tại: {args.output_dir}")
     for cfg_name, m in summary.items():

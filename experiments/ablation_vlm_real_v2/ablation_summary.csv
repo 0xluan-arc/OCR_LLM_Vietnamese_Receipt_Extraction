@@ -1,0 +1,4 @@
+config,num_samples,field_f1_pct,exact_match_total_cost_pct,mean_latency_sec,math_error_rate_pct,math_error_reduction_pct,hitl_rate_pct,avg_retries,rollback_count
+baseline,5,100.0,100.0,2.596,20.0,0.0,20.0,0.2,0
+wild_prep_vlm,5,100.0,100.0,17.761,20.0,0.0,20.0,0.2,0
+agentic_vlm,5,100.0,100.0,24.733,20.0,0.0,20.0,0.4,2

@@ -404,7 +404,10 @@ class AgenticSelfCorrectingPipeline:
                 crop_input: Union[bytes, np.ndarray] = (
                     _encode_image_to_jpeg_bytes(crop_img) if CV2_AVAILABLE else crop_img
                 )
-                zoom_res = zoom_eng.recognize(crop_input)
+                try:
+                    zoom_res = zoom_eng.recognize(crop_input, is_zoom_crop=True)
+                except TypeError:
+                    zoom_res = zoom_eng.recognize(crop_input)
                 zoom_text = (zoom_res.raw_text or zoom_res.markdown_text or "").strip()
                 zoom_entries.append((anom, zoom_text))
 
