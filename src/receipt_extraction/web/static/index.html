@@ -1,409 +1,690 @@
 <!DOCTYPE html>
-<html lang="vi" class="dark">
+<html lang="vi">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Vietnamese Receipt Document AI Studio — Nested Learning (NeurIPS 2025)</title>
+    <title>VietReceipt OCR — Hệ thống Trích xuất Hóa đơn Tự động</title>
+    <meta name="application-name" content="Vietnamese Receipt Document AI Studio">
+    <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+    <link rel="shortcut icon" href="/favicon.ico">
+
     <!-- TailwindCSS CDN -->
     <script src="https://cdn.tailwindcss.com"></script>
     <script>
         tailwind.config = {
-            darkMode: 'class',
             theme: {
                 extend: {
                     colors: {
-                        brand: {
-                            50: '#ecfdf5',
-                            500: '#10b981',
-                            600: '#059669',
-                            700: '#047857',
+                        primary: {
+                            50: '#eff6ff',
+                            100: '#dbeafe',
+                            600: '#2563eb',
+                            700: '#1d4ed8',
+                            800: '#1e40af',
                         },
-                        darkBg: '#090d16',
-                        cardBg: '#0f172a',
-                        borderCol: '#1e293b',
+                        surface: '#ffffff',
+                        canvas: '#f6f8fa',
+                        ink: '#0f172a',
                     },
                     fontFamily: {
-                        sans: ['Inter', 'sans-serif'],
-                        mono: ['JetBrains Mono', 'monospace'],
+                        sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'monospace'],
                     }
                 }
             }
         }
     </script>
-    <!-- Google Fonts -->
+
+    <!-- Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-    <!-- KaTeX CDN for Academic Math Rendering -->
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css">
-    <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js"></script>
-    <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body);"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+    <!-- Chart.js 4 -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
 
     <style>
         body {
-            background-color: #090d16;
-            color: #f1f5f9;
-            font-family: 'Inter', sans-serif;
+            background-color: #f6f8fa;
+            color: #0f172a;
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+            -webkit-font-smoothing: antialiased;
         }
         .num-clean {
             font-family: 'Inter', 'Segoe UI', -apple-system, sans-serif !important;
             font-variant-numeric: tabular-nums;
-            font-feature-settings: "zero" 0;
+            font-feature-settings: "tnum" 1, "zero" 0;
         }
         .custom-scroll::-webkit-scrollbar {
             width: 6px;
             height: 6px;
         }
         .custom-scroll::-webkit-scrollbar-track {
-            background: #0f172a;
+            background: #f1f5f9;
         }
         .custom-scroll::-webkit-scrollbar-thumb {
-            background: #334155;
-            border-radius: 4px;
+            background: #cbd5e1;
+            border-radius: 3px;
         }
         .custom-scroll::-webkit-scrollbar-thumb:hover {
-            background: #475569;
+            background: #94a3b8;
+        }
+        .tab-active {
+            color: #1d4ed8;
+            border-bottom: 2px solid #1d4ed8;
+            font-weight: 600;
+        }
+        .tab-inactive {
+            color: #64748b;
+            border-bottom: 2px solid transparent;
+            font-weight: 500;
+        }
+        .tab-inactive:hover {
+            color: #0f172a;
+        }
+        /* Clean Enterprise Dark Mode (Calm Slate, No Neon Glow) */
+        body.dark-mode {
+            background-color: #0f172a;
+            color: #f1f5f9;
+        }
+        body.dark-mode header,
+        body.dark-mode .bg-white {
+            background-color: #1e293b !important;
+            border-color: #334155 !important;
+        }
+        body.dark-mode .bg-slate-50,
+        body.dark-mode .bg-slate-50\/70,
+        body.dark-mode .bg-slate-100 {
+            background-color: #0f172a !important;
+            border-color: #334155 !important;
+        }
+        body.dark-mode .border-slate-200,
+        body.dark-mode .border-slate-300,
+        body.dark-mode .border-slate-100 {
+            border-color: #334155 !important;
+        }
+        body.dark-mode .text-slate-900,
+        body.dark-mode .text-slate-800 {
+            color: #f1f5f9 !important;
+        }
+        body.dark-mode .text-slate-700,
+        body.dark-mode .text-slate-600 {
+            color: #cbd5e1 !important;
+        }
+        body.dark-mode .text-slate-500 {
+            color: #94a3b8 !important;
+        }
+        body.dark-mode select,
+        body.dark-mode input[type="text"],
+        body.dark-mode input[type="number"] {
+            background-color: #0f172a !important;
+            color: #f8fafc !important;
+            border-color: #334155 !important;
+        }
+        body.dark-mode .tab-active {
+            color: #60a5fa;
+            border-bottom-color: #60a5fa;
+        }
+        body.dark-mode .tab-inactive {
+            color: #94a3b8;
+        }
+        body.dark-mode .tab-inactive:hover {
+            color: #f8fafc;
+        }
+        body.dark-mode .bg-primary-50\/30 {
+            background-color: rgba(37, 99, 235, 0.14) !important;
+        }
+        body.dark-mode .text-primary-700 {
+            color: #60a5fa !important;
+        }
+        /* Banking-style Document Scanner Animation */
+        @keyframes bankScanSweep {
+            0%   { top: 6%; opacity: 0.95; }
+            50%  { top: 90%; opacity: 1; }
+            100% { top: 6%; opacity: 0.95; }
+        }
+        .scan-beam {
+            position: absolute;
+            left: 5%;
+            right: 5%;
+            height: 2.5px;
+            background: linear-gradient(90deg, transparent 0%, #2563eb 18%, #60a5fa 50%, #2563eb 82%, transparent 100%);
+            box-shadow: 0 0 12px rgba(37, 99, 235, 0.75), 0 0 4px rgba(96, 165, 250, 0.9);
+            animation: bankScanSweep 2.1s ease-in-out infinite;
+        }
+        .scan-beam::after {
+            content: "";
+            position: absolute;
+            left: 0;
+            right: 0;
+            top: 2px;
+            height: 36px;
+            background: linear-gradient(180deg, rgba(37, 99, 235, 0.22) 0%, rgba(37, 99, 235, 0.0) 100%);
+            pointer-events: none;
+        }
+        .scan-corner {
+            position: absolute;
+            width: 24px;
+            height: 24px;
+            border-color: #2563eb;
+            border-style: solid;
+            pointer-events: none;
+        }
+        body.dark-mode .scan-corner {
+            border-color: #60a5fa;
         }
     </style>
 </head>
 <body class="min-h-screen flex flex-col custom-scroll">
 
-    <!-- TOP NAVIGATION BAR -->
-    <header class="border-b border-borderCol bg-cardBg/90 backdrop-blur sticky top-0 z-50 px-6 py-3.5 flex flex-wrap items-center justify-between gap-4">
-        <div class="flex items-center gap-3">
-            <div class="w-10 h-10 rounded-xl bg-gradient-to-tr from-brand-600 to-indigo-600 flex items-center justify-center text-white shadow-lg shadow-brand-500/20 text-xl font-bold">
-                🧾
+    <!-- ENTERPRISE TOP NAVIGATION BAR -->
+    <header class="bg-white border-b border-slate-200 sticky top-0 z-50">
+        <div class="max-w-[1680px] mx-auto px-5 h-14 flex items-center justify-between gap-4">
+            <!-- Brand Mark & Name -->
+            <div class="flex items-center gap-3 shrink-0">
+                <img src="/static/favicon.svg" alt="VietReceipt OCR" class="w-8 h-8 rounded-lg">
+                <div class="leading-tight">
+                    <div class="text-sm font-bold text-slate-900 tracking-tight flex items-center gap-2">
+                        <span>VietReceipt OCR</span>
+                        <span class="text-[10px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200">v2.6</span>
+                    </div>
+                    <p class="text-[11px] text-slate-500">Hệ thống Bóc tách Hóa đơn Bán lẻ Việt Nam</p>
+                </div>
             </div>
-            <div>
-                <h1 class="text-base font-bold text-white tracking-tight flex items-center gap-2">
-                    Vietnamese Receipt Document AI Studio
-                    <span class="text-xs font-semibold px-2 py-0.5 rounded-full bg-brand-500/10 text-brand-500 border border-brand-500/20">NeurIPS 2025</span>
-                </h1>
-                <p class="text-xs text-slate-400">
-                    Trích xuất Hóa đơn Bán lẻ Việt Nam &bull; Kiến trúc <strong>Nested Learning</strong> &bull; Ma trận Delta Rule <span class="text-indigo-300 font-semibold">&#119976;<sub>t</sub> &isin; &#8477;<sup>128&times;128</sup></span>
-                </p>
-            </div>
-        </div>
 
-        <!-- Live Status Indicators -->
-        <div class="flex items-center gap-2 text-xs flex-wrap">
-            <div id="status-ollama" class="px-2.5 py-1 rounded-lg bg-slate-800/80 border border-slate-700/60 flex items-center gap-1.5 text-slate-300">
-                <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-                <span>Ollama: <strong>qwen2.5:1.5b</strong></span>
-            </div>
-            <div id="status-ocr" class="px-2.5 py-1 rounded-lg bg-slate-800/80 border border-slate-700/60 flex items-center gap-1.5 text-slate-300">
-                <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
-                <span>OCR: <strong id="cur-ocr-label">PaddleOCR + VietOCR</strong></span>
-            </div>
-            <div id="status-cms" class="px-2.5 py-1 rounded-lg bg-indigo-950/50 border border-indigo-700/40 flex items-center gap-1.5 text-indigo-300">
-                <span>🧠 CMS: <strong id="cms-episodes-count">10</strong> episodes</span>
-                <span class="text-indigo-400">| &Vert;<b>M</b><sub>t</sub>&Vert;<sub>F</sub>: <strong id="cms-matrix-norm">1.42</strong></span>
+            <!-- Underline Navigation Tabs -->
+            <nav class="flex items-center gap-6 h-full text-xs">
+                <button id="tab-btn-studio" class="tab-active h-full inline-flex items-center gap-2 px-1 transition">
+                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                    </svg>
+                    <span>Trích xuất chứng từ</span>
+                </button>
+                <button id="tab-btn-benchmarks" class="tab-inactive h-full inline-flex items-center gap-2 px-1 transition">
+                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
+                    </svg>
+                    <span>Đối chứng thực nghiệm</span>
+                </button>
+            </nav>
+
+            <!-- Compact System Status -->
+            <div class="hidden md:flex items-center gap-3 text-[11px] text-slate-600 shrink-0">
+                <div id="status-ollama" class="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-slate-50 border border-slate-200">
+                    <span id="status-ollama-dot" class="w-1.5 h-1.5 rounded-full bg-slate-400"></span>
+                    <span>LLM: <strong id="status-ollama-model" class="text-slate-800">đang kiểm tra...</strong></span>
+                </div>
+                <div id="status-ocr" class="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-slate-50 border border-slate-200">
+                    <span>OCR: <strong id="cur-ocr-label" class="text-slate-800">Tesseract 5</strong></span>
+                </div>
+                <div id="status-cms" class="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-slate-50 border border-slate-200 font-mono">
+                    <span>CMS: <strong id="cms-episodes-count" class="text-slate-900">10</strong></span>
+                    <span class="text-slate-400">|</span>
+                    <span>&Vert;<b>M</b><sub>t</sub>&Vert;: <strong id="cms-matrix-norm" class="text-slate-900">1.42</strong></span>
+                </div>
+                <button id="btn-toggle-theme" type="button" title="Chuyển giao diện Sáng / Tối" class="p-1.5 rounded-md bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-600 transition">
+                    <svg id="icon-moon" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" />
+                    </svg>
+                    <svg id="icon-sun" class="w-4 h-4 hidden" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z" />
+                    </svg>
+                </button>
             </div>
         </div>
     </header>
 
-    <!-- MAIN STUDIO WORKSPACE (BENTO GRID) -->
-    <main class="flex-1 p-6 max-w-[1750px] mx-auto w-full grid grid-cols-1 lg:grid-cols-12 gap-6">
+    <!-- ====================================================================== -->
+    <!-- TAB 1: WORKSPACE TRÍCH XUẤT CHỨNG TỪ (SPLIT-PANE ENTERPRISE LAYOUT)    -->
+    <!-- ====================================================================== -->
+    <main id="view-studio" class="flex-1 max-w-[1680px] w-full mx-auto px-5 py-5 grid grid-cols-1 lg:grid-cols-12 gap-5">
 
-        <!-- COLUMN 1: INTERACTIVE DOCUMENT CANVAS (5 COLS) -->
+        <!-- LEFT COLUMN: DOCUMENT VIEWER & PIPELINE CONTROLS (5 COLS) -->
         <section class="lg:col-span-5 flex flex-col gap-4">
-            
-            <!-- CONTROLS & SAMPLE SELECTOR -->
-            <div class="bg-cardBg border border-borderCol rounded-2xl p-4 flex flex-col gap-3 shadow-sm">
-                <div class="flex items-center justify-between">
-                    <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Cấu hình Suy luận</span>
-                    <label class="text-xs flex items-center gap-1.5 text-emerald-400 cursor-pointer">
-                        <input type="checkbox" id="toggle-lss-retry" checked class="rounded bg-slate-800 border-slate-700 text-brand-500 focus:ring-0">
-                        <span>LSS Self-Correction</span>
+
+            <!-- Compact Configuration Panel -->
+            <div class="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
+                <div class="flex items-center justify-between border-b border-slate-100 pb-2">
+                    <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-500">Cấu hình xử lý</h2>
+                    <label class="text-xs flex items-center gap-1.5 text-slate-700 cursor-pointer select-none">
+                        <input type="checkbox" id="toggle-lss-retry" checked class="rounded border-slate-300 text-primary-600 focus:ring-primary-600">
+                        <span>Tự kiểm định LSS</span>
                     </label>
                 </div>
 
-                <div class="grid grid-cols-2 gap-2 text-xs">
+                <div class="grid grid-cols-2 gap-2.5 text-xs">
                     <div>
-                        <label class="text-slate-400 mb-1 block">Pipeline Mode (2026):</label>
-                        <select id="select-pipeline-mode" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white focus:outline-none focus:border-brand-500">
-                            <option value="baseline" selected>Baseline (Luồng cũ chuẩn)</option>
-                            <option value="vlm">Small VLM (Single Pass)</option>
-                            <option value="agentic_vlm">Agentic Self-Correcting Zoom</option>
+                        <label class="text-[11px] font-medium text-slate-500 mb-1 block">Chế độ Pipeline</label>
+                        <select id="select-pipeline-mode" class="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-slate-800 focus:outline-none focus:border-primary-600 focus:ring-1 focus:ring-primary-600">
+                            <option value="baseline" selected>Baseline (Tiêu chuẩn)</option>
+                            <option value="vlm">Small VLM (1 lượt)</option>
+                            <option value="agentic_vlm">Agentic Zoom (Tự sửa lỗi)</option>
                         </select>
                     </div>
                     <div>
-                        <label class="text-slate-400 mb-1 block">OCR Engine:</label>
-                        <select id="select-ocr-engine" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white focus:outline-none focus:border-brand-500">
+                        <label class="text-[11px] font-medium text-slate-500 mb-1 block">Động cơ OCR</label>
+                        <select id="select-ocr-engine" class="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-slate-800 focus:outline-none focus:border-primary-600 focus:ring-1 focus:ring-primary-600">
                             <option value="tesseract" selected>Tesseract 5 (Tiếng Việt)</option>
-                            <option value="paddleocr">PaddleOCR + VietOCR (VGG-Seq2Seq)</option>
-                            <option value="vietocr">VietOCR (vgg_transformer)</option>
+                            <option value="paddleocr">PaddleOCR + VietOCR</option>
+                            <option value="vietocr">VietOCR Transformer</option>
+                            <option value="qwen2.5vl:3b">Small VLM: Qwen2.5-VL (3B)</option>
                             <option value="glm_ocr">Small VLM: GLM-OCR (0.9B)</option>
-                            <option value="paddleocr_vl">Small VLM: PaddleOCR-VL-1.6 (0.9B)</option>
-                            <option value="deepseek_ocr2">Small VLM: DeepSeek-OCR 2 (4-bit)</option>
+                            <option value="paddleocr_vl">Small VLM: PaddleOCR-VL-1.6</option>
+                            <option value="deepseek_ocr2">Small VLM: DeepSeek-OCR 2</option>
                         </select>
                     </div>
-                    <div class="col-span-2">
-                        <label class="text-slate-400 mb-1 block">Cấp độ KIE:</label>
-                        <select id="select-extractor-mode" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white focus:outline-none focus:border-brand-500">
-                            <option value="hybrid" selected>Hybrid (Fast-Path -> LLM)</option>
+                    <div>
+                        <label class="text-[11px] font-medium text-slate-500 mb-1 block">Phương pháp trích xuất (KIE)</label>
+                        <select id="select-extractor-mode" class="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-slate-800 focus:outline-none focus:border-primary-600 focus:ring-1 focus:ring-primary-600">
+                            <option value="hybrid" selected>Hybrid (Regex &rarr; LLM)</option>
                             <option value="few_shot_cms">LLM Few-Shot CMS</option>
                             <option value="zero_shot">LLM Zero-Shot</option>
                             <option value="regex_b1">Regex Baseline B1</option>
                         </select>
                     </div>
+                    <div>
+                        <label class="text-[11px] font-medium text-slate-500 mb-1 block">Mô hình LLM (Ollama)</label>
+                        <select id="select-llm-model" class="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-slate-800 focus:outline-none focus:border-primary-600 focus:ring-1 focus:ring-primary-600">
+                            <option value="qwen2.5:1.5b-instruct" selected>qwen2.5:1.5b-instruct</option>
+                            <option value="qwen2.5vl:3b">qwen2.5vl:3b</option>
+                        </select>
+                    </div>
                 </div>
 
-                <!-- WILD PREPROCESSING & HITL TRACE IMAGE TOGGLES -->
-                <div class="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-800/80 text-xs">
-                    <label class="flex items-center gap-1.5 text-sky-300 cursor-pointer" title="Orientation 90° + Perspective + Dewarp + Shadow/Glare Removal">
-                        <input type="checkbox" id="toggle-wild-prep" class="rounded bg-slate-800 border-slate-700 text-sky-500 focus:ring-0">
-                        <span>Wild CV Preprocessing</span>
+                <!-- Preprocessing & HITL Toggles -->
+                <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 text-xs text-slate-700">
+                    <label class="flex items-center gap-1.5 cursor-pointer select-none" title="Xoay 90°, chỉnh phối cảnh 4 góc, làm phẳng cong & khử bóng đổ">
+                        <input type="checkbox" id="toggle-wild-prep" class="rounded border-slate-300 text-primary-600 focus:ring-primary-600">
+                        <span>Tiền xử lý ảnh thực địa</span>
                     </label>
-                    <label class="flex items-center gap-1.5 text-amber-300 cursor-pointer" title="Đính kèm ảnh crop vùng lỗi dạng base64 trong Agentic Zoom Trace">
-                        <input type="checkbox" id="toggle-trace-images" checked class="rounded bg-slate-800 border-slate-700 text-amber-500 focus:ring-0">
-                        <span>Ảnh Crop HITL</span>
+                    <label class="flex items-center gap-1.5 cursor-pointer select-none" title="Lưu ảnh cắt vùng lỗi vào nhật ký kiểm duyệt HITL">
+                        <input type="checkbox" id="toggle-trace-images" checked class="rounded border-slate-300 text-primary-600 focus:ring-primary-600">
+                        <span>Kèm ảnh vùng lỗi (HITL)</span>
                     </label>
                 </div>
 
-                <!-- SAMPLE SELECTOR OR DROPZONE -->
+                <!-- Sample Selector -->
                 <div class="flex items-center gap-2 pt-1">
-                    <select id="select-sample" class="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-slate-200 focus:outline-none">
-                        <option value="">-- Chọn nhanh hóa đơn kiểm thử mẫu --</option>
+                    <select id="select-sample" class="flex-1 bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs text-slate-700 focus:outline-none focus:border-primary-600">
+                        <option value="">-- Chọn hóa đơn kiểm thử có sẵn --</option>
                     </select>
-                    <button id="btn-load-sample" class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-white rounded-lg text-xs font-medium border border-slate-600 transition">
+                    <button id="btn-load-sample" class="px-3 py-1.5 bg-primary-600 hover:bg-primary-700 text-white rounded-lg text-xs font-medium transition shrink-0">
                         Nạp mẫu
                     </button>
                 </div>
             </div>
 
-            <!-- DOCUMENT VIEWER CARD -->
-            <div class="bg-cardBg border border-borderCol rounded-2xl p-4 flex-1 flex flex-col shadow-sm">
+            <!-- Document Image Preview Card -->
+            <div class="bg-white border border-slate-200 rounded-xl p-4 flex-1 flex flex-col">
                 <div class="flex items-center justify-between mb-3">
                     <div class="flex items-center gap-2">
-                        <h2 class="text-sm font-semibold text-white">Ảnh Hóa Đơn & OCR Canvas</h2>
-                        <span id="canvas-badge-res" class="text-[11px] font-mono text-slate-400 px-2 py-0.5 rounded bg-slate-800/80 border border-slate-700/50">0x0 px</span>
+                        <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-500">Chứng từ gốc</h2>
+                        <span id="canvas-badge-res" class="text-[11px] font-mono text-slate-500 px-1.5 py-0.5 rounded bg-slate-100">0x0 px</span>
                     </div>
-                    <!-- Toggle Bounding Box -->
-                    <label class="text-xs flex items-center gap-1.5 text-slate-300 cursor-pointer">
-                        <input type="checkbox" id="toggle-bboxes" checked class="rounded bg-slate-800 border-slate-700 text-brand-500 focus:ring-0">
-                        <span>Tô sáng Bounding Boxes</span>
+                    <label class="text-xs flex items-center gap-1.5 text-slate-600 cursor-pointer select-none">
+                        <input type="checkbox" id="toggle-bboxes" checked class="rounded border-slate-300 text-primary-600 focus:ring-primary-600">
+                        <span>Khung nhận dạng</span>
                     </label>
                 </div>
 
-                <!-- DROPZONE / CANVAS CONTAINER -->
-                <div id="dropzone-area" class="relative flex-1 min-h-[460px] border-2 border-dashed border-slate-700 hover:border-brand-500 rounded-xl overflow-hidden flex flex-col items-center justify-center p-4 bg-slate-950/40 transition">
+                <!-- Upload Dropzone -->
+                <div id="dropzone-area" class="relative flex-1 min-h-[430px] border border-dashed border-slate-300 hover:border-primary-600 rounded-lg overflow-hidden flex flex-col items-center justify-center p-4 bg-slate-50/70 transition">
                     <input type="file" id="file-input" accept="image/*" class="absolute inset-0 opacity-0 cursor-pointer z-20">
-                    
+
                     <div id="drop-placeholder" class="text-center p-6 flex flex-col items-center">
-                        <div class="w-14 h-14 rounded-full bg-slate-800/80 flex items-center justify-center text-slate-400 mb-3 text-2xl">
-                            📷
+                        <div class="w-11 h-11 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-slate-500 mb-3">
+                            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.75">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+                            </svg>
                         </div>
-                        <p class="text-sm font-medium text-slate-200 mb-1">Kéo & thả ảnh hóa đơn vào đây hoặc nhấp để chọn tệp</p>
-                        <p class="text-xs text-slate-400">Hỗ trợ JPG, PNG, WEBP (Tự động khử nhiễu & xoay thẳng ảnh)</p>
+                        <p class="text-sm font-medium text-slate-800 mb-1">Tải lên ảnh hóa đơn</p>
+                        <p class="text-xs text-slate-500">Kéo thả hoặc nhấn để chọn tệp JPG, PNG, WEBP</p>
                     </div>
 
-                    <!-- IMAGE PREVIEW -->
-                    <img id="image-display" src="" alt="Hóa đơn" class="hidden max-h-[600px] w-auto object-contain rounded-lg shadow-md z-10">
+                    <img id="image-display" src="" alt="Hóa đơn" class="hidden max-h-[580px] w-auto object-contain rounded border border-slate-200 shadow-sm z-10">
 
-                    <!-- LOADING SPINNER -->
-                    <div id="loading-overlay" class="hidden absolute inset-0 bg-slate-950/80 z-30 flex flex-col items-center justify-center">
-                        <div class="w-10 h-10 border-4 border-brand-500 border-t-transparent rounded-full animate-spin mb-3"></div>
-                        <p class="text-sm font-medium text-white" id="loading-text">Đang nhận dạng OCR & Suy luận LLM...</p>
-                        <p class="text-xs text-slate-400 mt-1">Khung thời gian phản hồi: 3 - 15 giây</p>
+                    <!-- Banking-Style Live Scanner Overlay -->
+                    <div id="loading-overlay" class="hidden absolute inset-0 bg-slate-900/20 backdrop-blur-[0.5px] z-30 flex flex-col items-center justify-end pb-5 pointer-events-none">
+                        <!-- 4 Corner Aiming Brackets -->
+                        <div class="absolute inset-4 pointer-events-none">
+                            <span class="scan-corner top-0 left-0 border-t-[3px] border-l-[3px] rounded-tl-md"></span>
+                            <span class="scan-corner top-0 right-0 border-t-[3px] border-r-[3px] rounded-tr-md"></span>
+                            <span class="scan-corner bottom-0 left-0 border-b-[3px] border-l-[3px] rounded-bl-md"></span>
+                            <span class="scan-corner bottom-0 right-0 border-b-[3px] border-r-[3px] rounded-br-md"></span>
+                            <!-- Sweeping Laser Beam -->
+                            <div class="scan-beam"></div>
+                        </div>
+                        <!-- Compact Status Pill -->
+                        <div class="relative z-10 px-3.5 py-1.5 rounded-full bg-white/95 dark:bg-slate-900/95 border border-primary-600/30 shadow-md flex items-center gap-2">
+                            <span class="w-3.5 h-3.5 border-2 border-primary-600 border-t-transparent rounded-full animate-spin shrink-0"></span>
+                            <span class="text-xs font-semibold text-slate-800" id="loading-text">Đang quét &amp; bóc tách chứng từ...</span>
+                        </div>
                     </div>
                 </div>
 
-                <!-- OCR LINES ACCORDION -->
-                <div class="mt-3">
-                    <button id="toggle-ocr-text-btn" class="text-xs text-slate-400 hover:text-white flex items-center justify-between w-full py-1">
-                        <span>Hiển thị văn bản OCR thô (<span id="ocr-lines-count">0</span> dòng)</span>
-                        <span id="ocr-arrow">▼</span>
+                <!-- Collapsible Raw OCR Text -->
+                <div class="mt-3 pt-2 border-t border-slate-100">
+                    <button id="toggle-ocr-text-btn" class="text-xs text-slate-600 hover:text-slate-900 flex items-center justify-between w-full py-1 font-medium">
+                        <span>Văn bản OCR thô (<span id="ocr-lines-count">0</span> dòng)</span>
+                        <svg id="ocr-arrow" class="w-3.5 h-3.5 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
+                        </svg>
                     </button>
-                    <div id="ocr-text-panel" class="hidden mt-2 p-2.5 bg-slate-950 rounded-lg text-xs font-mono text-slate-300 max-h-36 overflow-y-auto custom-scroll border border-slate-800">
+                    <div id="ocr-text-panel" class="hidden mt-2 p-2.5 bg-slate-50 rounded-lg text-[11px] font-mono text-slate-700 max-h-36 overflow-y-auto custom-scroll border border-slate-200">
                         Chưa có dữ liệu OCR.
                     </div>
                 </div>
             </div>
-
         </section>
 
-        <!-- COLUMN 2: DIGITAL RECEIPT & NESTED LEARNING INSPECTOR (7 COLS) -->
+        <!-- RIGHT COLUMN: ACCOUNTING DATA & VALIDATION WORKSPACE (7 COLS) -->
         <section class="lg:col-span-7 flex flex-col gap-4">
 
-            <!-- 4 FINANCIAL KPI CARDS (VND ACCURACY) -->
+            <!-- 4 Clean Accounting Summary Cells -->
             <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
-                <div class="bg-cardBg border border-borderCol rounded-xl p-3.5 flex flex-col justify-between">
-                    <span class="text-[11px] font-medium uppercase tracking-wider text-slate-400">7. Tạm tính</span>
-                    <div class="mt-1 flex items-baseline justify-between">
-                        <span id="kpi-subtotal" class="num-clean text-lg font-bold text-slate-100">0 ₫</span>
-                    </div>
+                <div class="bg-white border border-slate-200 rounded-xl p-3.5">
+                    <span class="text-[11px] font-medium text-slate-500 block">Tạm tính</span>
+                    <span id="kpi-subtotal" class="num-clean text-lg font-bold text-slate-900 mt-1 block">0 ₫</span>
                 </div>
-                <div class="bg-cardBg border border-borderCol rounded-xl p-3.5 flex flex-col justify-between">
-                    <span class="text-[11px] font-medium uppercase tracking-wider text-slate-400">8. Giảm giá</span>
-                    <div class="mt-1 flex items-baseline justify-between">
-                        <span id="kpi-discount" class="num-clean text-lg font-bold text-amber-400">0 ₫</span>
-                    </div>
+                <div class="bg-white border border-slate-200 rounded-xl p-3.5">
+                    <span class="text-[11px] font-medium text-slate-500 block">Giảm giá / Chiết khấu</span>
+                    <span id="kpi-discount" class="num-clean text-lg font-bold text-slate-900 mt-1 block">0 ₫</span>
                 </div>
-                <div class="bg-cardBg border border-borderCol rounded-xl p-3.5 flex flex-col justify-between">
-                    <span class="text-[11px] font-medium uppercase tracking-wider text-slate-400">9. Thuế GTGT (VAT)</span>
-                    <div class="mt-1 flex items-baseline justify-between">
-                        <span id="kpi-vat" class="num-clean text-lg font-bold text-indigo-400">0 ₫</span>
-                    </div>
+                <div class="bg-white border border-slate-200 rounded-xl p-3.5">
+                    <span class="text-[11px] font-medium text-slate-500 block">Thuế GTGT (VAT)</span>
+                    <span id="kpi-vat" class="num-clean text-lg font-bold text-slate-900 mt-1 block">0 ₫</span>
                 </div>
-                <div class="bg-gradient-to-br from-emerald-950/60 to-cardBg border border-emerald-500/40 rounded-xl p-3.5 flex flex-col justify-between shadow-lg shadow-emerald-950/20">
-                    <span class="text-[11px] font-medium uppercase tracking-wider text-emerald-300">10. Tổng thanh toán</span>
-                    <div class="mt-1 flex items-baseline justify-between">
-                        <span id="kpi-total" class="num-clean text-xl font-extrabold text-emerald-400">0 ₫</span>
-                    </div>
+                <div class="bg-white border-2 border-primary-600/20 rounded-xl p-3.5 bg-primary-50/30">
+                    <span class="text-[11px] font-semibold text-primary-700 block">Tổng thanh toán</span>
+                    <span id="kpi-total" class="num-clean text-lg font-bold text-primary-700 mt-1 block">0 ₫</span>
                 </div>
             </div>
 
-            <!-- STATUS BANNER (LSS ARITHMETIC / UNEXTRACTED VALIDATION) -->
-            <div id="status-alert-box" class="rounded-xl border p-3.5 flex items-start gap-3 bg-emerald-950/30 border-emerald-500/40 text-emerald-200">
-                <span class="text-xl">✅</span>
+            <!-- Validation Status Banner -->
+            <div id="status-alert-box" class="rounded-xl border border-slate-200 bg-white px-4 py-3 flex items-start gap-3">
+                <svg class="w-4 h-4 text-slate-400 mt-0.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                </svg>
                 <div class="text-xs flex-1">
-                    <h3 class="font-semibold text-emerald-300 mb-0.5">SẴN SÀNG PHÂN TÍCH</h3>
-                    <p class="text-emerald-400/80">Chọn một hóa đơn để bắt đầu quy trình trích xuất thực thể 12 trường.</p>
+                    <h3 class="font-semibold text-slate-800">Sẵn sàng tiếp nhận chứng từ</h3>
+                    <p class="text-slate-500 mt-0.5">Chọn một hóa đơn mẫu hoặc tải ảnh lên để bóc tách 12 trường kế toán và kiểm tra đối soát số học.</p>
                 </div>
             </div>
 
-            <!-- 12-FIELD EDITABLE METADATA FORM -->
-            <div class="bg-cardBg border border-borderCol rounded-2xl p-4 shadow-sm">
-                <div class="flex items-center justify-between mb-3 border-b border-slate-800 pb-2">
-                    <h2 class="text-sm font-semibold text-white flex items-center gap-2">
-                        <span>📋 Dữ liệu Cấu trúc 12 Trường</span>
-                        <span class="text-[11px] font-normal text-slate-400">(Có thể click sửa trực tiếp)</span>
-                    </h2>
-                    <span id="badge-adaptation-mode" class="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">
-                        Chưa chạy
+            <!-- Receipt Classification Bar (Auto Document Type & Business Domain) -->
+            <div id="classification-bar" class="hidden bg-white border border-slate-200 rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div class="flex flex-wrap items-center gap-2">
+                    <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Phân loại tự động:</span>
+                    <span id="badge-doc-type" class="px-2.5 py-0.5 rounded-md bg-blue-50 text-primary-700 border border-blue-200 font-medium">—</span>
+                    <span id="badge-biz-domain" class="px-2.5 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 font-medium">—</span>
+                </div>
+                <span id="badge-cls-conf" class="text-[11px] font-mono text-slate-500" title="">Độ tin cậy: —</span>
+            </div>
+
+            <!-- 12-Field Structured Accounting Form -->
+            <div class="bg-white border border-slate-200 rounded-xl p-4">
+                <div class="flex items-center justify-between mb-3 pb-2 border-b border-slate-100">
+                    <div>
+                        <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-500">Thông tin chung chứng từ</h2>
+                    </div>
+                    <span id="badge-adaptation-mode" class="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200">
+                        Chưa xử lý
                     </span>
                 </div>
 
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
                     <div>
-                        <label class="text-slate-400 block mb-1">1. Tên cửa hàng (seller_name):</label>
-                        <input type="text" id="field-seller-name" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white focus:border-brand-500 outline-none">
+                        <label class="text-[11px] font-medium text-slate-500 block mb-1">Đơn vị bán hàng (seller_name)</label>
+                        <input type="text" id="field-seller-name" class="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-slate-900 focus:border-primary-600 focus:ring-1 focus:ring-primary-600 outline-none">
                     </div>
                     <div>
-                        <label class="text-slate-400 block mb-1">2. Địa chỉ cửa hàng (seller_address):</label>
-                        <input type="text" id="field-seller-address" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white focus:border-brand-500 outline-none">
+                        <label class="text-[11px] font-medium text-slate-500 block mb-1">Địa chỉ (seller_address)</label>
+                        <input type="text" id="field-seller-address" class="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-slate-900 focus:border-primary-600 focus:ring-1 focus:ring-primary-600 outline-none">
                     </div>
                     <div>
-                        <label class="text-slate-400 block mb-1">3. Số điện thoại (seller_phone):</label>
-                        <input type="text" id="field-seller-phone" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white font-mono focus:border-brand-500 outline-none">
+                        <label class="text-[11px] font-medium text-slate-500 block mb-1">Số điện thoại (seller_phone)</label>
+                        <input type="text" id="field-seller-phone" class="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-slate-900 font-mono focus:border-primary-600 focus:ring-1 focus:ring-primary-600 outline-none">
                     </div>
                     <div>
-                        <label class="text-slate-400 block mb-1">4. Mã số thuế (tax_id):</label>
-                        <input type="text" id="field-tax-id" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white font-mono focus:border-brand-500 outline-none">
+                        <label class="text-[11px] font-medium text-slate-500 block mb-1">Mã số thuế (tax_id)</label>
+                        <input type="text" id="field-tax-id" class="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-slate-900 font-mono focus:border-primary-600 focus:ring-1 focus:ring-primary-600 outline-none">
                     </div>
                     <div>
-                        <label class="text-slate-400 block mb-1">5. Số hóa đơn / phiếu (invoice_number):</label>
-                        <input type="text" id="field-invoice-number" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white font-mono focus:border-brand-500 outline-none">
+                        <label class="text-[11px] font-medium text-slate-500 block mb-1">Số hóa đơn / Phiếu (invoice_number)</label>
+                        <input type="text" id="field-invoice-number" class="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-slate-900 font-mono focus:border-primary-600 focus:ring-1 focus:ring-primary-600 outline-none">
                     </div>
                     <div>
-                        <label class="text-slate-400 block mb-1">6. Ngày giờ giao dịch (timestamp):</label>
-                        <input type="text" id="field-timestamp" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white font-mono focus:border-brand-500 outline-none">
+                        <label class="text-[11px] font-medium text-slate-500 block mb-1">Ngày giờ giao dịch (timestamp)</label>
+                        <input type="text" id="field-timestamp" class="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-slate-900 font-mono focus:border-primary-600 focus:ring-1 focus:ring-primary-600 outline-none">
                     </div>
                     <div>
-                        <label class="text-slate-400 block mb-1">11. Hình thức thanh toán (payment_method):</label>
-                        <input type="text" id="field-payment-method" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white focus:border-brand-500 outline-none">
+                        <label class="text-[11px] font-medium text-slate-500 block mb-1">Hình thức thanh toán (payment_method)</label>
+                        <input type="text" id="field-payment-method" class="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-slate-900 focus:border-primary-600 focus:ring-1 focus:ring-primary-600 outline-none">
                     </div>
                 </div>
             </div>
 
-            <!-- INLINE EDITABLE LINE ITEMS TABLE -->
-            <div class="bg-cardBg border border-borderCol rounded-2xl p-4 shadow-sm flex flex-col">
-                <div class="flex items-center justify-between mb-2">
-                    <h2 class="text-sm font-semibold text-white flex items-center gap-2">
-                        <span>📦 12. Danh sách Mặt hàng</span>
-                        <span id="items-badge-count" class="text-[11px] font-mono px-2 py-0.5 rounded bg-brand-500/10 text-brand-500 border border-brand-500/20">0 món</span>
-                    </h2>
-                    <button id="btn-add-item" class="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg text-xs font-medium border border-slate-700 transition">
+            <!-- Line Items Table -->
+            <div class="bg-white border border-slate-200 rounded-xl p-4 flex flex-col">
+                <div class="flex items-center justify-between mb-2.5">
+                    <div class="flex items-center gap-2">
+                        <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-500">Chi tiết hàng hóa, dịch vụ</h2>
+                        <span id="items-badge-count" class="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-100 text-slate-600">0 dòng</span>
+                    </div>
+                    <button id="btn-add-item" class="px-2.5 py-1 bg-white hover:bg-slate-50 text-slate-700 rounded-lg text-xs font-medium border border-slate-300 transition">
                         + Thêm dòng
                     </button>
                 </div>
 
-                <div class="overflow-x-auto max-h-56 custom-scroll border border-slate-800 rounded-lg">
+                <div class="overflow-x-auto max-h-56 custom-scroll border border-slate-200 rounded-lg">
                     <table class="w-full text-xs text-left">
-                        <thead class="bg-slate-900 text-slate-400 uppercase text-[10px] sticky top-0 border-b border-slate-800">
+                        <thead class="bg-slate-50 text-slate-500 uppercase text-[10px] sticky top-0 border-b border-slate-200">
                             <tr>
-                                <th class="p-2 w-10 text-center">STT</th>
-                                <th class="p-2">Tên mặt hàng</th>
-                                <th class="p-2 w-16 text-center">SL</th>
-                                <th class="p-2 w-28 text-right">Đơn giá</th>
-                                <th class="p-2 w-28 text-right">Thành tiền</th>
-                                <th class="p-2 w-12 text-center">Xóa</th>
+                                <th class="py-2 px-2.5 w-10 text-center font-semibold">STT</th>
+                                <th class="py-2 px-2.5 font-semibold">Tên mặt hàng</th>
+                                <th class="py-2 px-2.5 w-16 text-center font-semibold">SL</th>
+                                <th class="py-2 px-2.5 w-28 text-right font-semibold">Đơn giá</th>
+                                <th class="py-2 px-2.5 w-28 text-right font-semibold">Thành tiền</th>
+                                <th class="py-2 px-2.5 w-10 text-center font-semibold"></th>
                             </tr>
                         </thead>
-                        <tbody id="items-table-body" class="divide-y divide-slate-800/60 num-clean text-slate-300">
+                        <tbody id="items-table-body" class="divide-y divide-slate-100 num-clean text-slate-800">
                             <tr>
-                                <td colspan="6" class="text-center py-4 text-slate-500 font-sans">Chưa có danh sách món ăn / mặt hàng.</td>
+                                <td colspan="6" class="text-center py-5 text-slate-400 font-sans">Chưa có danh sách mặt hàng.</td>
                             </tr>
                         </tbody>
                     </table>
                 </div>
             </div>
 
-            <!-- PIPELINE TRACE (NESTED LEARNING PROGRESS) -->
-            <div class="bg-cardBg border border-borderCol rounded-2xl p-4 shadow-sm">
+            <!-- Pipeline Execution Log -->
+            <div class="bg-white border border-slate-200 rounded-xl p-4">
                 <div class="flex items-center justify-between mb-2">
-                    <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                        Nhật ký Đa cấp Nested Learning (Multi-scale Trace)
-                    </h2>
-                    <span id="badge-actual-engine" class="hidden text-[11px] font-mono px-2 py-0.5 rounded bg-sky-950/60 text-sky-300 border border-sky-700/40">
+                    <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-500">Nhật ký xử lý hệ thống</h2>
+                    <span id="badge-actual-engine" class="hidden text-[11px] font-mono px-2 py-0.5 rounded bg-blue-50 text-primary-700 border border-blue-200">
                         Engine: —
                     </span>
                 </div>
                 <div id="pipeline-trace-container" class="space-y-1.5 text-xs">
-                    <div class="p-2 rounded bg-slate-900 border border-slate-800 text-slate-400">
-                        Chưa có lịch sử suy luận.
+                    <div class="p-2.5 rounded-lg bg-slate-50 border border-slate-100 text-slate-500">
+                        Chưa có nhật ký thực thi.
                     </div>
                 </div>
             </div>
 
-            <!-- AGENTIC ZOOM TRACE & HITL CROP INSPECTOR (2026) -->
-            <div id="agentic-trace-card" class="hidden bg-cardBg border border-amber-500/30 rounded-2xl p-4 shadow-sm">
-                <div class="flex items-center justify-between mb-2">
-                    <h2 class="text-xs font-semibold uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
-                        <span>🔍</span> Nhật ký Agentic Zoom &amp; HITL Crop Inspector
+            <!-- Agentic Zoom & HITL Inspector (Shown automatically when triggered) -->
+            <div id="agentic-trace-card" class="hidden bg-white border border-amber-300 rounded-xl p-4">
+                <div class="flex items-center justify-between mb-2.5 pb-2 border-b border-amber-100">
+                    <h2 class="text-xs font-semibold uppercase tracking-wider text-amber-800 flex items-center gap-1.5">
+                        <svg class="w-4 h-4 text-amber-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                        </svg>
+                        <span>Nhật ký Agentic Zoom &amp; Kiểm duyệt HITL</span>
                     </h2>
-                    <span id="agentic-trace-count" class="text-[11px] font-mono px-2 py-0.5 rounded bg-amber-950/60 text-amber-300 border border-amber-700/40">
+                    <span id="agentic-trace-count" class="text-[11px] font-mono px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200">
                         0 bước
                     </span>
                 </div>
                 <div id="agentic-trace-container" class="space-y-2.5 text-xs"></div>
             </div>
 
-            <!-- ACTION BAR -->
-            <div class="bg-cardBg border border-borderCol rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3 shadow-sm">
+            <!-- Action Bar -->
+            <div class="bg-white border border-slate-200 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
                 <div class="flex items-center gap-2">
-                    <button id="btn-export-excel" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-semibold flex items-center gap-1.5 shadow-md shadow-emerald-600/20 transition">
-                        <span>📥</span> Xuất Excel (.xlsx)
+                    <button id="btn-export-excel" class="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-medium inline-flex items-center gap-1.5 transition">
+                        <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+                        </svg>
+                        <span>Xuất Excel (.xlsx)</span>
                     </button>
-                    <button id="btn-export-json" class="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-xs font-medium border border-slate-700 transition">
-                        <span>📄</span> Tải JSON
+                    <button id="btn-export-json" class="px-3.5 py-2 bg-white hover:bg-slate-50 text-slate-700 rounded-lg text-xs font-medium border border-slate-300 inline-flex items-center gap-1.5 transition">
+                        <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4" />
+                        </svg>
+                        <span>Tải JSON</span>
                     </button>
                 </div>
-                
-                <button id="btn-save-cms" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold flex items-center gap-1.5 shadow-md shadow-indigo-600/20 transition">
-                    <span>🧠</span> Củng cố vào CMS &amp; Cập nhật Ma trận <b>M</b><sub>t</sub>
+
+                <button id="btn-save-cms" class="px-3.5 py-2 bg-primary-600 hover:bg-primary-700 text-white rounded-lg text-xs font-medium inline-flex items-center gap-1.5 transition">
+                    <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
+                    </svg>
+                    <span>Lưu mẫu xác thực vào CMS</span>
                 </button>
             </div>
-
         </section>
-
     </main>
 
-    <!-- TOAST NOTIFICATION CONTAINER -->
-    <div id="toast-container" class="fixed bottom-6 right-6 z-50 flex flex-col gap-2"></div>
+    <!-- ====================================================================== -->
+    <!-- TAB 2: ĐỐI CHỨNG THỰC NGHIỆM & BIỂU ĐỒ KHOA HỌC (LIGHT ENTERPRISE)     -->
+    <!-- ====================================================================== -->
+    <section id="view-benchmarks" class="hidden flex-1 max-w-[1680px] w-full mx-auto px-5 py-5 space-y-5">
 
-    <!-- JAVASCRIPT STUDIO CLIENT LOGIC -->
+        <!-- Academic Benchmark Header -->
+        <div class="bg-white border border-slate-200 rounded-xl p-5 flex flex-wrap items-center justify-between gap-4">
+            <div>
+                <h2 class="text-base font-bold text-slate-900 tracking-tight">Đối chứng Thực nghiệm &amp; Đánh giá Định lượng</h2>
+                <p class="text-xs text-slate-500 mt-1">
+                    So sánh trực tiếp thông số công bố từ 3 bài báo gốc (MC-OCR 2021, LMDX ACL 2024, Nested Learning NeurIPS 2025) với kết quả đo thực tế của dự án.
+                </p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2 text-[11px] font-mono">
+                <span class="px-2.5 py-1 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200">[PDF-VERIFIED] PDF gốc</span>
+                <span class="px-2.5 py-1 rounded-md bg-sky-50 text-sky-700 border border-sky-200">[IEEE-PUBLISHED] Kỷ yếu IEEE</span>
+                <span class="px-2.5 py-1 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200">[PROJECT-MEASURED] Đo thật 100%</span>
+            </div>
+        </div>
+
+        <!-- 5 Clean Metric Cards -->
+        <div class="grid grid-cols-2 md:grid-cols-5 gap-3.5">
+            <div class="bg-white border border-slate-200 rounded-xl p-4">
+                <div class="text-[11px] font-medium text-slate-500">Giảm lỗi OCR (CER ↓)</div>
+                <div class="text-2xl font-bold text-emerald-700 mt-1 num-clean">-59.34%</div>
+                <div class="text-[11px] text-slate-500 mt-0.5">93.99% &rarr; 38.22% (MT2)</div>
+            </div>
+            <div class="bg-white border border-slate-200 rounded-xl p-4">
+                <div class="text-[11px] font-medium text-slate-500">Tăng KIE Micro-F1 (↑)</div>
+                <div class="text-2xl font-bold text-emerald-700 mt-1 num-clean">+28.97 pp</div>
+                <div class="text-[11px] text-slate-500 mt-0.5">63.75% &rarr; 92.72% (0 Fine-tune)</div>
+            </div>
+            <div class="bg-white border border-slate-200 rounded-xl p-4">
+                <div class="text-[11px] font-medium text-slate-500">4 Trường tiền tệ</div>
+                <div class="text-2xl font-bold text-primary-700 mt-1 num-clean">100.00%</div>
+                <div class="text-[11px] text-slate-500 mt-0.5">Tạm tính, Giảm, VAT, Tổng</div>
+            </div>
+            <div class="bg-white border border-slate-200 rounded-xl p-4">
+                <div class="text-[11px] font-medium text-slate-500">Giảm MSE bộ nhớ CMS</div>
+                <div class="text-2xl font-bold text-indigo-700 mt-1 num-clean">-89.94%</div>
+                <div class="text-[11px] text-slate-500 mt-0.5">Hebbian 2.64 &rarr; Omega 0.266</div>
+            </div>
+            <div class="bg-white border border-slate-200 rounded-xl p-4">
+                <div class="text-[11px] font-medium text-slate-500">Tăng tốc Agentic VLM</div>
+                <div class="text-2xl font-bold text-slate-900 mt-1 num-clean">3.2&times;</div>
+                <div class="text-[11px] text-slate-500 mt-0.5">80.07s &rarr; 24.73s (100% EM)</div>
+            </div>
+        </div>
+
+        <!-- 2x2 Interactive Light-Mode Charts -->
+        <div class="grid grid-cols-1 xl:grid-cols-2 gap-5">
+            <!-- Chart 1 -->
+            <div class="bg-white border border-slate-200 rounded-xl p-5 flex flex-col gap-3">
+                <div class="flex items-start justify-between gap-2">
+                    <div>
+                        <h3 class="text-sm font-semibold text-slate-900">Biểu đồ 1: Hiệu năng Nhận dạng OCR (CER % ↓) vs. MC-OCR 2021</h3>
+                        <p class="text-[11px] text-slate-500 mt-0.5">Tỷ lệ lỗi ký tự (càng thấp càng chính xác) giữa tiền xử lý dự án và các hệ thống MC-OCR 2021.</p>
+                    </div>
+                    <a href="/api/charts/01_ocr_cer_vs_mcocr2021.png" download class="shrink-0 px-2.5 py-1 rounded-md bg-slate-50 hover:bg-slate-100 text-[11px] font-medium text-slate-700 border border-slate-200 transition">Tải PNG 300 DPI</a>
+                </div>
+                <div class="h-[310px] w-full"><canvas id="chart-ocr-cer"></canvas></div>
+                <div class="text-[11px] text-slate-600 bg-slate-50 border border-slate-200/80 rounded-lg px-3 py-2 leading-relaxed">
+                    <strong class="text-indigo-700">[IEEE-PUBLISHED]</strong> Vu et al. (IEEE-RIVF 2021, DOI: <code>10.1109/RIVF51545.2021.9642077</code>) &amp; Pham et al. (IEEE-GTSD 2022, <b>Table II</b>, DOI: <code>10.1109/GTSD54989.2022.9989111</code>).
+                    <strong class="text-emerald-700">[PROJECT-MEASURED]</strong> <code>experiments/ocr_engine_benchmark_mt2.md</code> (N=20 ảnh di động).
+                </div>
+            </div>
+
+            <!-- Chart 2 -->
+            <div class="bg-white border border-slate-200 rounded-xl p-5 flex flex-col gap-3">
+                <div class="flex items-start justify-between gap-2">
+                    <div>
+                        <h3 class="text-sm font-semibold text-slate-900">Biểu đồ 2: Trích xuất KIE (Micro-F1 % ↑) vs. LMDX (ACL 2024)</h3>
+                        <p class="text-[11px] text-slate-500 mt-0.5">Qwen2.5-1.5B cục bộ (0 fine-tune) tăng +28.97 pp F1; đối chiếu mốc PaLM 2-S trên tập CORD*.</p>
+                    </div>
+                    <a href="/api/charts/02_kie_f1_math_hallucination_vs_lmdx.png" download class="shrink-0 px-2.5 py-1 rounded-md bg-slate-50 hover:bg-slate-100 text-[11px] font-medium text-slate-700 border border-slate-200 transition">Tải PNG 300 DPI</a>
+                </div>
+                <div class="h-[310px] w-full"><canvas id="chart-kie-f1"></canvas></div>
+                <div class="text-[11px] text-slate-600 bg-slate-50 border border-slate-200/80 rounded-lg px-3 py-2 leading-relaxed">
+                    <strong class="text-indigo-700">[PDF-VERIFIED]</strong> Perot et al. (Google Research, Findings of ACL 2024, <b>Table 3 tr.15146</b> &amp; <b>Sec 4.4 tr.15148</b>).
+                    <strong class="text-emerald-700">[PROJECT-MEASURED]</strong> <code>experiments/end_to_end_real_receipts_mt3_mt4.md</code> (*Khác tập dữ liệu CORD vs. VN).
+                </div>
+            </div>
+
+            <!-- Chart 3 -->
+            <div class="bg-white border border-slate-200 rounded-xl p-5 flex flex-col gap-3">
+                <div class="flex items-start justify-between gap-2">
+                    <div>
+                        <h3 class="text-sm font-semibold text-slate-900">Biểu đồ 3: Kiểm định LSS &amp; Lý thuyết Nested Learning (NeurIPS 2025)</h3>
+                        <p class="text-[11px] text-slate-500 mt-0.5">Giảm 4&times; lỗi toán học và 8&times; ảo giác nhờ kết hợp CMS (Delta/Omega) + kiểm định số học LSS.</p>
+                    </div>
+                    <a href="/api/charts/03_nested_learning_memory_and_m3.png" download class="shrink-0 px-2.5 py-1 rounded-md bg-slate-50 hover:bg-slate-100 text-[11px] font-medium text-slate-700 border border-slate-200 transition">Tải PNG 300 DPI</a>
+                </div>
+                <div class="h-[310px] w-full"><canvas id="chart-lss-nested"></canvas></div>
+                <div class="text-[11px] text-slate-600 bg-slate-50 border border-slate-200/80 rounded-lg px-3 py-2 leading-relaxed">
+                    <strong class="text-indigo-700">[PDF-VERIFIED]</strong> Behrouz et al. (NeurIPS 2025, <code>arXiv:2512.24695v1</code>, <b>Table 2 tr.37</b> &amp; <b>Table 6 tr.39</b>).
+                    <strong class="text-emerald-700">[PROJECT-MEASURED]</strong> <code>experiments/nested_learning_theoretical_proof.md</code> (MSE -89.94%; M3 giảm quên 50%&rarr;30%).
+                </div>
+            </div>
+
+            <!-- Chart 4 -->
+            <div class="bg-white border border-slate-200 rounded-xl p-5 flex flex-col gap-3">
+                <div class="flex items-start justify-between gap-2">
+                    <div>
+                        <h3 class="text-sm font-semibold text-slate-900">Biểu đồ 4: Thực nghiệm Agentic Self-Correcting VLM (qwen2.5vl:3b)</h3>
+                        <p class="text-[11px] text-slate-500 mt-0.5">Đo thực tế với ràng buộc <code>allow_fallback=False</code>: trước tối ưu (v1) vs. sau tối ưu Prompt + Zoom (v2).</p>
+                    </div>
+                    <a href="/api/charts/04_agentic_vlm_optimization_2026.png" download class="shrink-0 px-2.5 py-1 rounded-md bg-slate-50 hover:bg-slate-100 text-[11px] font-medium text-slate-700 border border-slate-200 transition">Tải PNG 300 DPI</a>
+                </div>
+                <div class="h-[310px] w-full"><canvas id="chart-agentic-vlm"></canvas></div>
+                <div class="text-[11px] text-slate-600 bg-slate-50 border border-slate-200/80 rounded-lg px-3 py-2 leading-relaxed">
+                    <strong class="text-emerald-700">[PROJECT-MEASURED]</strong> <code>experiments/ablation_vlm_real/</code> (v1) &amp; <code>experiments/ablation_vlm_real_v2/</code> (v2).
+                    Đạt 100% Exact Match <code>TOTAL_COST</code> và giảm độ trễ gấp 3.0&times;–3.2&times;.
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- TOAST NOTIFICATIONS -->
+    <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2"></div>
+
+    <!-- CLIENT SCRIPT -->
     <script>
-        // Trạng thái ứng dụng
         let currentExtractedData = null;
         let currentMetadata = null;
         let currentOcrLines = [];
         let cleanImageSrc = null;
         let boxedImageSrc = null;
         let rawOcrText = "";
+        let currentUploadedBlob = null;
+        let currentUploadedName = "upload.jpg";
 
-        // Hàm tiện ích format tiền tệ VND
         function formatVND(val) {
             if (val === null || val === undefined || isNaN(val)) return "0 ₫";
             return new Intl.NumberFormat('vi-VN').format(Math.round(val)) + " ₫";
@@ -412,29 +693,54 @@
         function showToast(msg, type = "info") {
             const container = document.getElementById("toast-container");
             const toast = document.createElement("div");
-            const bg = type === "success" ? "bg-emerald-600 border-emerald-400" :
-                       type === "error" ? "bg-rose-600 border-rose-400" : "bg-slate-800 border-slate-600";
-            toast.className = `${bg} text-white px-4 py-2.5 rounded-xl border text-xs shadow-xl flex items-center gap-2 transform transition-all duration-300`;
-            toast.innerHTML = `<span>${type === 'success' ? '✓' : type === 'error' ? '⚠' : 'ℹ'}</span> <span>${msg}</span>`;
+            const style = type === "success" ? "bg-emerald-700 text-white" :
+                          type === "error" ? "bg-rose-700 text-white" : "bg-slate-800 text-white";
+            toast.className = `${style} px-4 py-2.5 rounded-lg text-xs font-medium shadow-lg flex items-center gap-2 transition-all duration-300`;
+            toast.innerText = msg;
             container.appendChild(toast);
             setTimeout(() => {
                 toast.classList.add("opacity-0", "translate-y-2");
                 setTimeout(() => toast.remove(), 300);
-            }, 3500);
+            }, 3200);
         }
 
-        // Tải danh sách mẫu và trạng thái khi mở trang
         async function initSystem() {
             try {
-                // 1. Tải trạng thái
                 const resStatus = await fetch("/api/status");
                 if (resStatus.ok) {
                     const st = await resStatus.json();
                     document.getElementById("cms-episodes-count").innerText = st.cms_store.episode_count;
                     document.getElementById("cms-matrix-norm").innerText = st.cms_store.delta_matrix_frobenius_norm;
+                    const llmInfo = st.ollama_llm || {};
+                    const llmModelEl = document.getElementById("status-ollama-model");
+                    const llmDotEl = document.getElementById("status-ollama-dot");
+                    if (llmModelEl) {
+                        llmModelEl.innerText = llmInfo.model || "qwen2.5:1.5b-instruct";
+                    }
+                    if (llmDotEl) {
+                        llmDotEl.className = llmInfo.connected
+                            ? "w-1.5 h-1.5 rounded-full bg-emerald-600"
+                            : "w-1.5 h-1.5 rounded-full bg-amber-500";
+                    }
+                    const ollamaWrap = document.getElementById("status-ollama");
+                    if (ollamaWrap && llmInfo.message) {
+                        ollamaWrap.title = llmInfo.message;
+                    }
+                    // Tự động nạp danh sách model thực tế đang có trên Ollama vào dropdown select-llm-model
+                    const llmSel = document.getElementById("select-llm-model");
+                    const availModels = Array.isArray(llmInfo.models_available) ? llmInfo.models_available : [];
+                    if (llmSel && availModels.length > 0) {
+                        const prevVal = llmSel.value;
+                        llmSel.innerHTML = "";
+                        availModels.forEach(m => {
+                            const opt = document.createElement("option");
+                            opt.value = m;
+                            opt.innerText = m;
+                            if (m === llmInfo.model || m === prevVal) opt.selected = true;
+                            llmSel.appendChild(opt);
+                        });
+                    }
                 }
-
-                // 2. Tải danh sách ảnh mẫu
                 const resSamples = await fetch("/api/samples");
                 if (resSamples.ok) {
                     const samples = await resSamples.json();
@@ -447,12 +753,18 @@
                     });
                 }
             } catch (err) {
-                console.error("Lỗi khởi tạo hệ thống:", err);
+                console.error("Lỗi khởi tạo:", err);
             }
         }
 
-        // Gửi ảnh tới API trích xuất
         async function runExtraction(fileBlob, filename = "upload.jpg") {
+            // Hiển thị ngay ảnh gốc bên dưới để thanh quét kiểu Banking chạy trực tiếp trên tờ hóa đơn
+            const imgEl = document.getElementById("image-display");
+            if (cleanImageSrc && imgEl) {
+                imgEl.src = cleanImageSrc;
+                imgEl.classList.remove("hidden");
+                document.getElementById("drop-placeholder").classList.add("hidden");
+            }
             const loadingOverlay = document.getElementById("loading-overlay");
             loadingOverlay.classList.remove("hidden");
 
@@ -464,19 +776,20 @@
             fd.append("mode", document.getElementById("select-pipeline-mode").value);
             fd.append("enable_preprocessing", document.getElementById("toggle-wild-prep").checked);
             fd.append("include_trace_images", document.getElementById("toggle-trace-images").checked);
+            const llmSelEl = document.getElementById("select-llm-model");
+            if (llmSelEl && llmSelEl.value) {
+                fd.append("llm_model", llmSelEl.value);
+            }
 
             try {
-                const resp = await fetch("/api/extract", {
-                    method: "POST",
-                    body: fd
-                });
+                const resp = await fetch("/api/extract", { method: "POST", body: fd });
                 if (!resp.ok) {
                     const err = await resp.json();
                     throw new Error(err.detail || "Trích xuất thất bại");
                 }
                 const data = await resp.json();
                 renderExtractionResults(data);
-                showToast("Trích xuất thông tin thành công!", "success");
+                showToast("Trích xuất thông tin thành công.", "success");
             } catch (err) {
                 showToast(err.message, "error");
             } finally {
@@ -484,14 +797,12 @@
             }
         }
 
-        // Hiển thị kết quả lên giao diện
         function renderExtractionResults(data) {
             currentExtractedData = data.receipt_data;
             currentMetadata = data.metadata;
             currentOcrLines = data.ocr_lines;
             boxedImageSrc = data.image_boxed_base64;
 
-            // 1. Hiển thị ảnh
             const imgEl = document.getElementById("image-display");
             const toggleBox = document.getElementById("toggle-bboxes").checked;
             imgEl.src = toggleBox && boxedImageSrc ? boxedImageSrc : cleanImageSrc;
@@ -499,46 +810,40 @@
             document.getElementById("drop-placeholder").classList.add("hidden");
             document.getElementById("canvas-badge-res").innerText = `${data.image_width}x${data.image_height} px | Q=${data.blur_score}`;
 
-            // 2. Điền 4 KPI Tài chính
             document.getElementById("kpi-subtotal").innerText = formatVND(data.receipt_data.subtotal);
             document.getElementById("kpi-discount").innerText = formatVND(data.receipt_data.discount);
             document.getElementById("kpi-vat").innerText = formatVND(data.receipt_data.vat_amount);
             document.getElementById("kpi-total").innerText = formatVND(data.receipt_data.total_cost);
 
-            // 3. Trạng thái kiểm định LSS
             const alertBox = document.getElementById("status-alert-box");
             const actionable = data.validation_issues.filter(i => i.severity === 'WARNING' || i.severity === 'ERROR');
 
             if (data.needs_human_review && actionable.length > 0) {
-                alertBox.className = "rounded-xl border p-3.5 flex items-start gap-3 bg-amber-950/40 border-amber-500/50 text-amber-200";
+                alertBox.className = "rounded-xl border border-amber-300 bg-amber-50/70 px-4 py-3 flex items-start gap-3";
                 alertBox.innerHTML = `
-                    <span class="text-xl">⚠️</span>
+                    <svg class="w-4 h-4 text-amber-600 mt-0.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
                     <div class="text-xs flex-1">
-                        <h3 class="font-semibold text-amber-300 mb-0.5">CẦN NGƯỜI KIỂM DUYỆT (LSS FLAGGED — ${actionable.length} CẢNH BÁO)</h3>
-                        <p class="text-amber-300/80">${actionable.map(i => i.message).join('; ')}</p>
-                    </div>
-                `;
+                        <h3 class="font-semibold text-amber-900">Cần kiểm duyệt thủ công (${actionable.length} cảnh báo)</h3>
+                        <p class="text-amber-800 mt-0.5">${actionable.map(i => i.message).join('; ')}</p>
+                    </div>`;
             } else if (!data.is_valid) {
-                alertBox.className = "rounded-xl border p-3.5 flex items-start gap-3 bg-rose-950/40 border-rose-500/50 text-rose-200";
+                alertBox.className = "rounded-xl border border-rose-300 bg-rose-50/70 px-4 py-3 flex items-start gap-3";
                 alertBox.innerHTML = `
-                    <span class="text-xl">❌</span>
+                    <svg class="w-4 h-4 text-rose-600 mt-0.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M10 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2m7-2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
                     <div class="text-xs flex-1">
-                        <h3 class="font-semibold text-rose-300 mb-0.5">HÓA ĐƠN KHÔNG HỢP LỆ</h3>
-                        <p class="text-rose-300/80">Thiếu các trường thông tin bắt buộc hoặc lỗi cú pháp số học.</p>
-                    </div>
-                `;
+                        <h3 class="font-semibold text-rose-900">Chứng từ không hợp lệ</h3>
+                        <p class="text-rose-800 mt-0.5">Thiếu trường bắt buộc hoặc phát hiện sai lệch số học.</p>
+                    </div>`;
             } else {
-                alertBox.className = "rounded-xl border p-3.5 flex items-start gap-3 bg-emerald-950/30 border-emerald-500/40 text-emerald-200";
+                alertBox.className = "rounded-xl border border-emerald-200 bg-emerald-50/60 px-4 py-3 flex items-start gap-3";
                 alertBox.innerHTML = `
-                    <span class="text-xl">✅</span>
+                    <svg class="w-4 h-4 text-emerald-600 mt-0.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
                     <div class="text-xs flex-1">
-                        <h3 class="font-semibold text-emerald-300 mb-0.5">HÓA ĐƠN HỢP LỆ HOÀN TOÀN (VERIFIED)</h3>
-                        <p class="text-emerald-400/80">Khớp chuẩn xác ràng buộc số học: Tạm tính - Giảm giá + VAT = Tổng thanh toán.</p>
-                    </div>
-                `;
+                        <h3 class="font-semibold text-emerald-900">Đã xác thực hợp lệ (Đối soát số học khớp 100%)</h3>
+                        <p class="text-emerald-800 mt-0.5">Khớp ràng buộc: Tạm tính &minus; Giảm giá + VAT = Tổng thanh toán.</p>
+                    </div>`;
             }
 
-            // 4. Điền Form 12 trường
             document.getElementById("field-seller-name").value = data.receipt_data.seller_name || "";
             document.getElementById("field-seller-address").value = data.receipt_data.seller_address || "";
             document.getElementById("field-seller-phone").value = data.receipt_data.seller_phone || "";
@@ -548,34 +853,43 @@
             document.getElementById("field-payment-method").value = data.receipt_data.payment_method || "";
             document.getElementById("badge-adaptation-mode").innerText = `${data.metadata.method} (${data.metadata.total_elapsed_sec}s)`;
 
-            // 5. Điền bảng mặt hàng
+            // Hiển thị kết quả Phân loại Loại hóa đơn & Lĩnh vực kinh doanh
+            const clsBar = document.getElementById("classification-bar");
+            if (clsBar && data.classification) {
+                clsBar.classList.remove("hidden");
+                document.getElementById("badge-doc-type").innerText = `Loại: ${data.classification.document_type}`;
+                document.getElementById("badge-biz-domain").innerText = `Lĩnh vực: ${data.classification.business_domain}`;
+                const confEl = document.getElementById("badge-cls-conf");
+                const pct = Math.round((data.classification.confidence || 0) * 100);
+                confEl.innerText = `Độ tin cậy: ${pct}%`;
+                const sigs = (data.classification.matched_signals || []).join(", ");
+                confEl.title = sigs ? `Dấu hiệu nhận diện: ${sigs}` : "";
+            }
+
             renderItemsTable(data.receipt_data.items || []);
 
-            // 6. Điền văn bản OCR thô
             document.getElementById("ocr-lines-count").innerText = data.ocr_lines.length;
             const ocrPanel = document.getElementById("ocr-text-panel");
-            ocrPanel.innerHTML = data.ocr_lines.map((l, i) => `<div><span class="text-slate-500">#${i+1} [${Math.round(l.confidence*100)}%]</span> ${l.text}</div>`).join('');
+            ocrPanel.innerHTML = data.ocr_lines.map((l, i) => `<div><span class="text-slate-400">#${i+1} [${Math.round(l.confidence*100)}%]</span> ${l.text}</div>`).join('');
             rawOcrText = data.ocr_lines.map(l => l.text).join('\n');
 
-            // 7. Hiển thị Pipeline Trace & actual_engine_used
             const actualEng = data.actual_engine_used || (data.metadata && data.metadata.actual_engine_used) || (data.metadata && data.metadata.ocr_engine);
             const actualBadge = document.getElementById("badge-actual-engine");
             if (actualEng && actualBadge) {
                 actualBadge.innerText = `Engine thực tế: ${actualEng}`;
                 actualBadge.classList.remove("hidden");
             }
+
             const traceContainer = document.getElementById("pipeline-trace-container");
             traceContainer.innerHTML = data.pipeline_trace.map(t => `
-                <div class="p-2 rounded bg-slate-900/90 border border-slate-800 flex items-start justify-between">
+                <div class="p-2.5 rounded-lg bg-slate-50 border border-slate-200/70 flex items-start justify-between gap-2">
                     <div>
-                        <span class="font-semibold text-slate-200">Bước ${t.step}: ${t.name}</span>
-                        <div class="text-slate-400 mt-0.5">${t.details}</div>
+                        <span class="font-semibold text-slate-800">Bước ${t.step}: ${t.name}</span>
+                        <div class="text-slate-500 mt-0.5">${t.details}</div>
                     </div>
-                    <span class="font-mono text-slate-500">${t.duration_ms} ms</span>
-                </div>
-            `).join('');
+                    <span class="font-mono text-[11px] text-slate-500 shrink-0">${t.duration_ms} ms</span>
+                </div>`).join('');
 
-            // 8. Hiển thị Agentic Zoom Trace & Ảnh Crop HITL (nếu có)
             const agenticCard = document.getElementById("agentic-trace-card");
             const agenticContainer = document.getElementById("agentic-trace-container");
             const agenticCount = document.getElementById("agentic-trace-count");
@@ -586,30 +900,23 @@
                     if (agenticCount) agenticCount.innerText = `${aTrace.length} vùng Zoom`;
                     agenticContainer.innerHTML = aTrace.map(step => {
                         const statusBadge = step.accepted
-                            ? `<span class="px-1.5 py-0.5 rounded bg-emerald-950/70 text-emerald-300 border border-emerald-600/40 font-mono text-[10px]">ACCEPTED</span>`
-                            : `<span class="px-1.5 py-0.5 rounded bg-rose-950/70 text-rose-300 border border-rose-600/40 font-mono text-[10px]">ROLLED BACK</span>`;
+                            ? `<span class="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 font-mono text-[10px]">ACCEPTED</span>`
+                            : `<span class="px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200 font-mono text-[10px]">ROLLED BACK</span>`;
                         const fbBadge = step.used_fallback_region
-                            ? `<span class="px-1.5 py-0.5 rounded bg-sky-950/70 text-sky-300 border border-sky-600/40 font-mono text-[10px]">Fallback 30% đáy</span>`
-                            : "";
+                            ? `<span class="px-1.5 py-0.5 rounded bg-blue-50 text-primary-700 border border-blue-200 font-mono text-[10px]">Fallback 30% đáy</span>` : "";
                         const cropHtml = step.crop_base64
-                            ? `<img src="${step.crop_base64}" alt="Zoom Crop" class="mt-2 max-h-28 rounded border border-slate-700 bg-slate-950 object-contain">`
-                            : "";
+                            ? `<img src="${step.crop_base64}" alt="Zoom Crop" class="mt-2 max-h-28 rounded border border-slate-200 bg-white object-contain">` : "";
                         return `
-                            <div class="p-2.5 rounded-lg bg-slate-900/90 border border-slate-800 space-y-1">
+                            <div class="p-3 rounded-lg bg-slate-50 border border-slate-200 space-y-1">
                                 <div class="flex flex-wrap items-center justify-between gap-2">
-                                    <span class="font-semibold text-amber-200">Lượt #${step.retry_step} • ${step.anomaly_code} (${step.field_name || 'general'})</span>
+                                    <span class="font-semibold text-slate-800">Lượt #${step.retry_step} &bull; ${step.anomaly_code} (${step.field_name || 'general'})</span>
                                     <div class="flex items-center gap-1.5">${fbBadge}${statusBadge}</div>
                                 </div>
-                                <div class="text-slate-400">${step.reason || ''}</div>
-                                <div class="font-mono text-[11px] text-slate-300">
-                                    BBox gốc: [${(step.original_bbox || []).join(', ')}] &bull; Score: ${step.score_before} &rarr; ${step.score_after}
-                                </div>
-                                <div class="font-mono text-[11px] text-emerald-300 bg-slate-950/80 px-2 py-1 rounded border border-slate-800">
-                                    Re-OCR: ${step.zoom_ocr_text || '(trống)'}
-                                </div>
+                                <div class="text-slate-600">${step.reason || ''}</div>
+                                <div class="font-mono text-[11px] text-slate-500">BBox gốc: [${(step.original_bbox || []).join(', ')}] &bull; Score: ${step.score_before} &rarr; ${step.score_after}</div>
+                                <div class="font-mono text-[11px] text-slate-800 bg-white px-2 py-1 rounded border border-slate-200">Re-OCR: ${step.zoom_ocr_text || '(trống)'}</div>
                                 ${cropHtml}
-                            </div>
-                        `;
+                            </div>`;
                     }).join('');
                 } else {
                     agenticCard.classList.add("hidden");
@@ -618,35 +925,30 @@
             }
         }
 
-        // Bảng danh sách mặt hàng có thể sửa trực tiếp
         function renderItemsTable(items) {
             const tbody = document.getElementById("items-table-body");
-            document.getElementById("items-badge-count").innerText = `${items.length} món`;
+            document.getElementById("items-badge-count").innerText = `${items.length} dòng`;
             tbody.innerHTML = "";
 
             if (!items.length) {
-                tbody.innerHTML = `<tr><td colspan="6" class="text-center py-4 text-slate-500 font-sans">Chưa có mặt hàng nào.</td></tr>`;
+                tbody.innerHTML = `<tr><td colspan="6" class="text-center py-5 text-slate-400 font-sans">Chưa có mặt hàng nào.</td></tr>`;
                 return;
             }
 
             items.forEach((item, idx) => {
                 const tr = document.createElement("tr");
-                tr.className = "hover:bg-slate-900/40 transition";
+                tr.className = "hover:bg-slate-50 transition";
                 tr.innerHTML = `
-                    <td class="p-2 text-center text-slate-500">${idx + 1}</td>
-                    <td class="p-2"><input type="text" class="item-name bg-transparent border-b border-transparent hover:border-slate-700 focus:border-brand-500 text-white w-full outline-none" value="${item.item_name || ''}"></td>
-                    <td class="p-2 text-center"><input type="number" step="0.5" class="item-qty bg-transparent border-b border-transparent hover:border-slate-700 focus:border-brand-500 text-center text-white w-14 outline-none num-clean" value="${item.quantity || 1.0}"></td>
-                    <td class="p-2 text-right"><input type="number" step="1000" class="item-unit bg-transparent border-b border-transparent hover:border-slate-700 focus:border-brand-500 text-right text-white w-24 outline-none num-clean" value="${item.unit_price || 0}"></td>
-                    <td class="p-2 text-right font-bold text-slate-200 item-total num-clean">${formatVND(item.total_price)}</td>
-                    <td class="p-2 text-center"><button class="btn-del-item text-slate-500 hover:text-rose-400 transition" data-idx="${idx}">✕</button></td>
-                `;
+                    <td class="py-2 px-2.5 text-center text-slate-400">${idx + 1}</td>
+                    <td class="py-2 px-2.5"><input type="text" class="item-name bg-transparent border-b border-transparent hover:border-slate-300 focus:border-primary-600 text-slate-900 w-full outline-none" value="${item.item_name || ''}"></td>
+                    <td class="py-2 px-2.5 text-center"><input type="number" step="0.5" class="item-qty bg-transparent border-b border-transparent hover:border-slate-300 focus:border-primary-600 text-center text-slate-900 w-14 outline-none num-clean" value="${item.quantity || 1.0}"></td>
+                    <td class="py-2 px-2.5 text-right"><input type="number" step="1000" class="item-unit bg-transparent border-b border-transparent hover:border-slate-300 focus:border-primary-600 text-right text-slate-900 w-24 outline-none num-clean" value="${item.unit_price || 0}"></td>
+                    <td class="py-2 px-2.5 text-right font-semibold text-slate-900 item-total num-clean">${formatVND(item.total_price)}</td>
+                    <td class="py-2 px-2.5 text-center"><button class="btn-del-item text-slate-400 hover:text-rose-600 transition" data-idx="${idx}">&times;</button></td>`;
                 tbody.appendChild(tr);
             });
 
-            // Gắn sự kiện cập nhật tự động tính tiền
-            tbody.querySelectorAll(".item-qty, .item-unit").forEach(inp => {
-                inp.addEventListener("input", recalculateFinancialTotals);
-            });
+            tbody.querySelectorAll(".item-qty, .item-unit").forEach(inp => inp.addEventListener("input", recalculateFinancialTotals));
             tbody.querySelectorAll(".btn-del-item").forEach(btn => {
                 btn.addEventListener("click", (e) => {
                     const idx = parseInt(e.target.getAttribute("data-idx"));
@@ -657,100 +959,104 @@
             });
         }
 
-        // Tự động tính toán lại số tiền khi người dùng sửa món ăn
         function recalculateFinancialTotals() {
             const rows = document.querySelectorAll("#items-table-body tr");
             let newSubtotal = 0;
             const updatedItems = [];
-
-            rows.forEach((row, i) => {
+            rows.forEach((row) => {
                 const nameInp = row.querySelector(".item-name");
                 const qtyInp = row.querySelector(".item-qty");
                 const unitInp = row.querySelector(".item-unit");
                 const totalEl = row.querySelector(".item-total");
-
                 if (nameInp && qtyInp && unitInp) {
                     const q = parseFloat(qtyInp.value) || 0;
                     const u = parseInt(unitInp.value) || 0;
                     const tot = Math.round(q * u);
                     totalEl.innerText = formatVND(tot);
                     newSubtotal += tot;
-
-                    updatedItems.push({
-                        item_name: nameInp.value,
-                        quantity: q,
-                        unit_price: u,
-                        total_price: tot
-                    });
+                    updatedItems.push({ item_name: nameInp.value, quantity: q, unit_price: u, total_price: tot });
                 }
             });
-
             if (currentExtractedData) {
                 currentExtractedData.items = updatedItems;
                 currentExtractedData.subtotal = newSubtotal;
                 const disc = currentExtractedData.discount || 0;
                 const vat = currentExtractedData.vat_amount || 0;
                 currentExtractedData.total_cost = newSubtotal - disc + vat;
-
                 document.getElementById("kpi-subtotal").innerText = formatVND(newSubtotal);
                 document.getElementById("kpi-total").innerText = formatVND(currentExtractedData.total_cost);
             }
         }
 
-        // Gắn sự kiện cho các controls
         document.getElementById("btn-add-item").addEventListener("click", () => {
             if (!currentExtractedData) currentExtractedData = { items: [] };
             if (!currentExtractedData.items) currentExtractedData.items = [];
-            currentExtractedData.items.push({ item_name: "Món mới", quantity: 1.0, unit_price: 20000, total_price: 20000 });
+            currentExtractedData.items.push({ item_name: "Mặt hàng mới", quantity: 1.0, unit_price: 20000, total_price: 20000 });
             renderItemsTable(currentExtractedData.items);
             recalculateFinancialTotals();
         });
 
         document.getElementById("toggle-bboxes").addEventListener("change", (e) => {
             const imgEl = document.getElementById("image-display");
-            if (e.target.checked && boxedImageSrc) {
-                imgEl.src = boxedImageSrc;
-            } else if (cleanImageSrc) {
-                imgEl.src = cleanImageSrc;
-            }
+            if (e.target.checked && boxedImageSrc) imgEl.src = boxedImageSrc;
+            else if (cleanImageSrc) imgEl.src = cleanImageSrc;
         });
 
         document.getElementById("toggle-ocr-text-btn").addEventListener("click", () => {
-            const p = document.getElementById("ocr-text-panel");
-            p.classList.toggle("hidden");
+            document.getElementById("ocr-text-panel").classList.toggle("hidden");
         });
-
-        // Tự động chạy lại trích xuất khi người dùng đổi OCR Engine hoặc Cấp độ KIE trên ảnh đang mở
-        let currentUploadedBlob = null;
-        let currentUploadedName = "upload.jpg";
 
         document.getElementById("select-ocr-engine").addEventListener("change", (e) => {
             const labelMap = {
                 "tesseract": "Tesseract 5",
                 "paddleocr": "PaddleOCR + VietOCR",
                 "vietocr": "VietOCR",
+                "qwen2.5vl:3b": "Qwen2.5-VL (3B)",
                 "glm_ocr": "GLM-OCR (0.9B)",
                 "paddleocr_vl": "PaddleOCR-VL-1.6",
                 "deepseek_ocr2": "DeepSeek-OCR 2"
             };
             document.getElementById("cur-ocr-label").innerText = labelMap[e.target.value] || e.target.value;
-            if (currentUploadedBlob) {
-                runExtraction(currentUploadedBlob, currentUploadedName);
-            }
+            if (currentUploadedBlob) runExtraction(currentUploadedBlob, currentUploadedName);
         });
+
+        const llmSelCtrl = document.getElementById("select-llm-model");
+        if (llmSelCtrl) {
+            llmSelCtrl.addEventListener("change", (e) => {
+                const llmModelEl = document.getElementById("status-ollama-model");
+                if (llmModelEl) llmModelEl.innerText = e.target.value;
+                if (currentUploadedBlob) runExtraction(currentUploadedBlob, currentUploadedName);
+            });
+        }
+
+        // Light / Dark Mode Toggle (Lưu vào localStorage)
+        function applyTheme(theme) {
+            const isDark = theme === "dark";
+            document.body.classList.toggle("dark-mode", isDark);
+            const moon = document.getElementById("icon-moon");
+            const sun = document.getElementById("icon-sun");
+            if (moon && sun) {
+                moon.classList.toggle("hidden", isDark);
+                sun.classList.toggle("hidden", !isDark);
+            }
+            localStorage.setItem("vietreceipt_theme", isDark ? "dark" : "light");
+        }
+        const themeBtn = document.getElementById("btn-toggle-theme");
+        if (themeBtn) {
+            themeBtn.addEventListener("click", () => {
+                const next = document.body.classList.contains("dark-mode") ? "light" : "dark";
+                applyTheme(next);
+            });
+        }
+        applyTheme(localStorage.getItem("vietreceipt_theme") || "light");
 
         ["select-extractor-mode", "select-pipeline-mode", "toggle-wild-prep"].forEach((id) => {
             const el = document.getElementById(id);
-            if (el) {
-                el.addEventListener("change", () => {
-                    if (currentUploadedBlob) {
-                        runExtraction(currentUploadedBlob, currentUploadedName);
-                    }
-                });
-            }
+            if (el) el.addEventListener("change", () => {
+                if (currentUploadedBlob) runExtraction(currentUploadedBlob, currentUploadedName);
+            });
         });
 
-        // Xử lý nạp ảnh từ file máy tính
         document.getElementById("file-input").addEventListener("change", (e) => {
             const file = e.target.files[0];
             if (!file) return;
@@ -764,14 +1070,9 @@
             reader.readAsDataURL(file);
         });
 
-        // Xử lý chọn mẫu hóa đơn có sẵn
         document.getElementById("btn-load-sample").addEventListener("click", async () => {
-            const sel = document.getElementById("select-sample");
-            const fn = sel.value;
-            if (!fn) {
-                showToast("Vui lòng chọn 1 mẫu hóa đơn từ danh sách.", "info");
-                return;
-            }
+            const fn = document.getElementById("select-sample").value;
+            if (!fn) { showToast("Vui lòng chọn một hóa đơn mẫu.", "info"); return; }
             try {
                 const resp = await fetch(`/api/samples/${fn}`);
                 if (!resp.ok) throw new Error("Không thể tải ảnh mẫu");
@@ -785,73 +1086,198 @@
             }
         });
 
-        // Xuất Excel
         document.getElementById("btn-export-excel").addEventListener("click", async () => {
-            if (!currentExtractedData) {
-                showToast("Chưa có dữ liệu để xuất Excel.", "info");
-                return;
-            }
+            if (!currentExtractedData) { showToast("Chưa có dữ liệu để xuất Excel.", "info"); return; }
             try {
                 const resp = await fetch("/api/export/excel", {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({ receipt_data: currentExtractedData, metadata: currentMetadata })
                 });
-                if (!resp.ok) throw new Error("Lỗi khi tạo file Excel");
+                if (!resp.ok) throw new Error("Lỗi tạo tệp Excel");
                 const blob = await resp.blob();
                 const url = window.URL.createObjectURL(blob);
                 const a = document.createElement("a");
                 a.href = url;
                 a.download = `Hoadon_${Date.now()}.xlsx`;
                 a.click();
-                showToast("Đã tải xuống file Excel 2 sheet!", "success");
+                showToast("Đã tải tệp Excel (.xlsx).", "success");
             } catch (err) {
                 showToast(err.message, "error");
             }
         });
 
-        // Tải JSON
         document.getElementById("btn-export-json").addEventListener("click", () => {
-            if (!currentExtractedData) {
-                showToast("Chưa có dữ liệu để tải JSON.", "info");
-                return;
-            }
+            if (!currentExtractedData) { showToast("Chưa có dữ liệu để tải JSON.", "info"); return; }
             const blob = new Blob([JSON.stringify(currentExtractedData, null, 2)], { type: "application/json" });
             const url = window.URL.createObjectURL(blob);
             const a = document.createElement("a");
             a.href = url;
             a.download = `Receipt_${Date.now()}.json`;
             a.click();
-            showToast("Đã tải xuống file JSON!", "success");
+            showToast("Đã tải tệp JSON.", "success");
         });
 
-        // Củng cố vào CMS & Cập nhật ma trận Delta Rule
         document.getElementById("btn-save-cms").addEventListener("click", async () => {
-            if (!currentExtractedData) {
-                showToast("Chưa có dữ liệu hóa đơn.", "info");
-                return;
-            }
+            if (!currentExtractedData) { showToast("Chưa có dữ liệu hóa đơn.", "info"); return; }
             try {
                 const resp = await fetch("/api/cms/save", {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({
-                        receipt_data: currentExtractedData,
-                        ocr_text: rawOcrText,
-                        source: "web_studio_verified"
-                    })
+                    body: JSON.stringify({ receipt_data: currentExtractedData, ocr_text: rawOcrText, source: "web_studio_verified" })
                 });
                 if (!resp.ok) throw new Error("Lưu vào CMS thất bại");
                 const res = await resp.json();
                 document.getElementById("cms-episodes-count").innerText = res.total_episodes;
                 document.getElementById("cms-matrix-norm").innerText = res.matrix_frobenius_norm;
-                showToast(`✓ Đã củng cố vào CMS! Frobenius Norm: ${res.matrix_frobenius_norm}`, "success");
+                showToast(`Đã lưu vào CMS (||M|| = ${res.matrix_frobenius_norm}).`, "success");
             } catch (err) {
                 showToast(err.message, "error");
             }
         });
 
-        // Khởi động khi tải xong trang
+        // TAB SWITCHING & LIGHT-MODE SCIENTIFIC CHARTS
+        let benchmarkChartsInitialized = false;
+
+        function switchMainTab(target) {
+            const studioView = document.getElementById("view-studio");
+            const benchView = document.getElementById("view-benchmarks");
+            const btnStudio = document.getElementById("tab-btn-studio");
+            const btnBench = document.getElementById("tab-btn-benchmarks");
+            if (target === "benchmarks") {
+                studioView.classList.add("hidden");
+                benchView.classList.remove("hidden");
+                btnBench.className = "tab-active h-full inline-flex items-center gap-2 px-1 transition";
+                btnStudio.className = "tab-inactive h-full inline-flex items-center gap-2 px-1 transition";
+                if (!benchmarkChartsInitialized) {
+                    initBenchmarkCharts();
+                    benchmarkChartsInitialized = true;
+                }
+            } else {
+                benchView.classList.add("hidden");
+                studioView.classList.remove("hidden");
+                btnStudio.className = "tab-active h-full inline-flex items-center gap-2 px-1 transition";
+                btnBench.className = "tab-inactive h-full inline-flex items-center gap-2 px-1 transition";
+            }
+        }
+
+        function initBenchmarkCharts() {
+            if (typeof Chart === "undefined") return;
+            Chart.defaults.color = "#334155";
+            Chart.defaults.font.family = "'Inter', sans-serif";
+            const gridColor = "#e2e8f0";
+
+            new Chart(document.getElementById("chart-ocr-cer"), {
+                type: "bar",
+                data: {
+                    labels: [
+                        "Dự án (15/20 ảnh thường)",
+                        "YOLOv5+TrOCR [MC-OCR Top 1]",
+                        "Paddle+PICK [MC-OCR Top 2]",
+                        "U²-Net+GNN [Pham et al.]",
+                        "Faster R-CNN [Baseline BTC]",
+                        "Paddle+VietOCR+Prep (Dự án)",
+                        "CRAFT+Rule [MC-OCR]",
+                        "Tesseract+Prep (Dự án)",
+                        "Tesseract Raw (Gốc nội bộ)"
+                    ],
+                    datasets: [{
+                        label: "CER (%)",
+                        data: [18.79, 22.00, 23.00, 25.00, 32.19, 38.22, 39.00, 50.91, 93.99],
+                        backgroundColor: ["#047857", "#4f46e5", "#4f46e5", "#4f46e5", "#818cf8", "#10b981", "#818cf8", "#0ea5e9", "#f43f5e"],
+                        borderRadius: 6,
+                        barPercentage: 0.7
+                    }]
+                },
+                options: {
+                    indexAxis: "y",
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { display: false }, tooltip: { callbacks: { label: (ctx) => ` CER: ${ctx.parsed.x.toFixed(2)}%` } } },
+                    scales: {
+                        x: { max: 105, grid: { color: gridColor }, title: { display: true, text: "CER (%) ↓", color: "#64748b" } },
+                        y: { grid: { display: false }, ticks: { font: { size: 11 } } }
+                    }
+                }
+            });
+
+            new Chart(document.getElementById("chart-kie-f1"), {
+                type: "bar",
+                data: {
+                    labels: [
+                        "Full Nested-KIE (Dự án 1.5B)",
+                        "LMDX PaLM 2-S 10-ICL [ACL'24]*",
+                        "LLM+CMS+LSS (Dự án 1.5B)",
+                        "LMDX PaLM 2-S 10-FT [ACL'24]*",
+                        "Regex B1 (Gốc nội bộ)",
+                        "LLM+CMS (Dự án 1.5B)",
+                        "LMDX PaLM 2-S 0-shot [ACL'24]*",
+                        "LLM Zero-shot (Gốc nội bộ)"
+                    ],
+                    datasets: [{
+                        label: "Micro-F1 (%)",
+                        data: [92.72, 90.33, 90.31, 90.02, 87.61, 72.85, 66.95, 63.75],
+                        backgroundColor: ["#047857", "#4f46e5", "#10b981", "#4f46e5", "#64748b", "#0ea5e9", "#818cf8", "#cbd5e1"],
+                        borderRadius: 6,
+                        barPercentage: 0.7
+                    }]
+                },
+                options: {
+                    indexAxis: "y",
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { display: false }, tooltip: { callbacks: { label: (ctx) => ` Micro-F1: ${ctx.parsed.x.toFixed(2)}%` } } },
+                    scales: {
+                        x: { min: 40, max: 100, grid: { color: gridColor }, title: { display: true, text: "Micro-F1 (%) ↑", color: "#64748b" } },
+                        y: { grid: { display: false }, ticks: { font: { size: 11 } } }
+                    }
+                }
+            });
+
+            new Chart(document.getElementById("chart-lss-nested"), {
+                type: "bar",
+                data: {
+                    labels: ["LLM Zero-shot (Gốc)", "LLM + CMS (Tắt LSS)", "LLM + CMS + LSS", "Full Nested-KIE"],
+                    datasets: [
+                        { label: "Lỗi Toán học (%)", data: [80.0, 50.0, 25.0, 20.0], backgroundColor: "#f59e0b", borderRadius: 6 },
+                        { label: "Tỷ lệ Ảo giác (%)", data: [11.98, 5.29, 2.86, 1.44], backgroundColor: "#f43f5e", borderRadius: 6 }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { position: "top", labels: { boxWidth: 12, font: { size: 11 } } } },
+                    scales: {
+                        y: { beginAtZero: true, max: 90, grid: { color: gridColor }, title: { display: true, text: "Tỷ lệ lỗi (%) ↓", color: "#64748b" } },
+                        x: { grid: { display: false }, ticks: { font: { size: 11 } } }
+                    }
+                }
+            });
+
+            new Chart(document.getElementById("chart-agentic-vlm"), {
+                type: "bar",
+                data: {
+                    labels: ["Baseline (Tess)", "Wild+VLM (v1)", "Agentic (v1)", "Wild+VLM (v2)", "Agentic (v2)"],
+                    datasets: [
+                        { label: "Exact Match TOTAL_COST (%)", data: [100, 40, 60, 100, 100], backgroundColor: "#10b981", borderRadius: 6, yAxisID: "y" },
+                        { label: "Độ trễ TB (giây/ảnh)", data: [2.60, 52.78, 80.07, 17.76, 24.73], backgroundColor: "#2563eb", borderRadius: 6, yAxisID: "y1" }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { position: "top", labels: { boxWidth: 12, font: { size: 11 } } } },
+                    scales: {
+                        y: { beginAtZero: true, max: 110, position: "left", grid: { color: gridColor }, title: { display: true, text: "Exact Match (%) ↑", color: "#059669" } },
+                        y1: { beginAtZero: true, max: 90, position: "right", grid: { drawOnChartArea: false }, title: { display: true, text: "Latency (s) ↓", color: "#2563eb" } },
+                        x: { grid: { display: false }, ticks: { font: { size: 11 } } }
+                    }
+                }
+            });
+        }
+
+        document.getElementById("tab-btn-studio").addEventListener("click", () => switchMainTab("studio"));
+        document.getElementById("tab-btn-benchmarks").addEventListener("click", () => switchMainTab("benchmarks"));
         window.addEventListener("DOMContentLoaded", initSystem);
     </script>
 </body>

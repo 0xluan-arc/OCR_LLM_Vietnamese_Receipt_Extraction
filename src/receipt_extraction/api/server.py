@@ -38,6 +38,7 @@ if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
 from receipt_extraction.config import config
+from receipt_extraction.classification.receipt_classifier import classify_receipt
 from receipt_extraction.extraction.hybrid_extractor import HybridNestedExtractor
 from receipt_extraction.extraction.llm_extractor import LLMExtractor
 from receipt_extraction.extraction.regex_baseline import RegexBaselineExtractor
@@ -223,6 +224,9 @@ def _build_agentic_pipeline_for_api(
     req_name = (ocr_engine or "").lower().strip()
     if req_name in ("small_vlm", "vlm", "paddleocr_vl", "paddleocr-vl-1.6", "glm_ocr", "glm-ocr", "deepseek_ocr2", "deepseek-ocr-2"):
         ocr_inst = get_ocr_engine(req_name, fallback_to_tesseract=False)
+    elif "vl" in req_name or ":" in req_name:
+        # Hỗ trợ chọn trực tiếp tên model VLM trên Ollama (vd: "qwen2.5vl:3b")
+        ocr_inst = SmallVLMOCREngine(model_name=ocr_engine.strip(), allow_fallback=True)
     elif mode in ("vlm", "agentic_vlm") and req_name not in ("dummy", "tesseract", "vietocr"):
         ocr_inst = SmallVLMOCREngine(allow_fallback=True)
     else:
@@ -251,6 +255,7 @@ def extract_receipt(
     mode: str = Form("baseline"),
     enable_preprocessing: bool = Form(False),
     include_trace_images: bool = Form(False),
+    llm_model: Optional[str] = Form(None),
 ) -> Dict[str, Any]:
     """Trích xuất 12 trường thông tin từ ảnh hóa đơn tải lên kèm lớp phủ Bounding Box và Pipeline Trace.
 
@@ -287,8 +292,10 @@ def extract_receipt(
         )
 
     # Nhánh mới: Strategy Pattern cho mode="vlm" | "agentic_vlm" (không ảnh hưởng nhánh baseline cũ)
+    selected_llm_model = llm_model.strip() if isinstance(llm_model, str) and llm_model.strip() else None
     if pipeline_mode in ("vlm", "agentic_vlm"):
         llm_sub = LLMExtractor(
+            model=selected_llm_model,
             adaptation_mode="few_shot_cms",
             few_shot_k=2,
             enable_lss_retry=enable_lss_retry,
@@ -298,11 +305,11 @@ def extract_receipt(
         if mode_norm_ext in ("regex_b1", "regex_baseline", "regex"):
             ext_inst: Any = RegexBaselineExtractor()
         elif mode_norm_ext in ("zero_shot", "llm_zero_shot"):
-            ext_inst = LLMExtractor(adaptation_mode="zero_shot", enable_lss_retry=enable_lss_retry, memory_store=CMS_STORE)
+            ext_inst = LLMExtractor(model=selected_llm_model, adaptation_mode="zero_shot", enable_lss_retry=enable_lss_retry, memory_store=CMS_STORE)
         elif mode_norm_ext in ("few_shot_cms", "llm_few_shot", "few_shot"):
-            ext_inst = LLMExtractor(adaptation_mode="few_shot_cms", few_shot_k=2, enable_lss_retry=enable_lss_retry, memory_store=CMS_STORE)
+            ext_inst = LLMExtractor(model=selected_llm_model, adaptation_mode="few_shot_cms", few_shot_k=2, enable_lss_retry=enable_lss_retry, memory_store=CMS_STORE)
         elif mode_norm_ext in ("few_shot_layout", "llm_few_shot_layout"):
-            ext_inst = LLMExtractor(adaptation_mode="few_shot_layout", few_shot_k=2, use_layout=True, enable_lss_retry=enable_lss_retry, memory_store=CMS_STORE)
+            ext_inst = LLMExtractor(model=selected_llm_model, adaptation_mode="few_shot_layout", few_shot_k=2, use_layout=True, enable_lss_retry=enable_lss_retry, memory_store=CMS_STORE)
         else:
             ext_inst = HybridNestedExtractor(llm_extractor=llm_sub)
 
@@ -368,9 +375,11 @@ def extract_receipt(
             },
         ]
 
+        classification_vlm = classify_receipt(res.data, raw_ocr_text=ocr_res.raw_text).to_dict()
         return {
             "success": res.success,
             "receipt_data": res.data.model_dump(),
+            "classification": classification_vlm,
             "is_valid": res.is_valid,
             "needs_human_review": res.metadata.needs_human_review,
             "validation_issues": [
@@ -442,7 +451,10 @@ def extract_receipt(
     req_ocr_name = (ocr_engine or config.ocr.engine or "tesseract").lower().strip()
     if req_ocr_name == "dummy" and getattr(file, "filename", "") not in ("test_receipt.jpg", "test.jpg"):
         req_ocr_name = "tesseract"
-    engine_inst = get_ocr_engine(req_ocr_name, fallback_to_tesseract=True)
+    if "vl" in req_ocr_name or ":" in req_ocr_name:
+        engine_inst = SmallVLMOCREngine(model_name=ocr_engine.strip(), allow_fallback=True)
+    else:
+        engine_inst = get_ocr_engine(req_ocr_name, fallback_to_tesseract=True)
     ocr_res = engine_inst.recognize(processed_bytes)
     t_ocr = time.time() - t_ocr_0
 
@@ -479,6 +491,7 @@ def extract_receipt(
     # 4. Trích xuất Thực thể Hóa đơn (KIE - Nested Learning Fast/Slow Path)
     t_kie_0 = time.time()
     llm_sub = LLMExtractor(
+        model=selected_llm_model,
         adaptation_mode="few_shot_cms",
         few_shot_k=2,
         enable_lss_retry=enable_lss_retry,
@@ -490,13 +503,13 @@ def extract_receipt(
         extractor = RegexBaselineExtractor()
         used_mode = "regex_baseline"
     elif mode_normalized in ("zero_shot", "llm_zero_shot"):
-        extractor = LLMExtractor(adaptation_mode="zero_shot", enable_lss_retry=enable_lss_retry, memory_store=CMS_STORE)
+        extractor = LLMExtractor(model=selected_llm_model, adaptation_mode="zero_shot", enable_lss_retry=enable_lss_retry, memory_store=CMS_STORE)
         used_mode = "llm_zero_shot"
     elif mode_normalized in ("few_shot_cms", "llm_few_shot", "few_shot"):
-        extractor = LLMExtractor(adaptation_mode="few_shot_cms", few_shot_k=2, enable_lss_retry=enable_lss_retry, memory_store=CMS_STORE)
+        extractor = LLMExtractor(model=selected_llm_model, adaptation_mode="few_shot_cms", few_shot_k=2, enable_lss_retry=enable_lss_retry, memory_store=CMS_STORE)
         used_mode = "llm_few_shot"
     elif mode_normalized in ("few_shot_layout", "llm_few_shot_layout"):
-        extractor = LLMExtractor(adaptation_mode="few_shot_layout", few_shot_k=2, use_layout=True, enable_lss_retry=enable_lss_retry, memory_store=CMS_STORE)
+        extractor = LLMExtractor(model=selected_llm_model, adaptation_mode="few_shot_layout", few_shot_k=2, use_layout=True, enable_lss_retry=enable_lss_retry, memory_store=CMS_STORE)
         used_mode = "llm_few_shot_layout"
     else:
         extractor = HybridNestedExtractor(llm_extractor=llm_sub)
@@ -558,9 +571,11 @@ def extract_receipt(
             "bbox": [bb.x_min, bb.y_min, bb.x_max, bb.y_max] if bb else None,
         })
 
+    classification_base = classify_receipt(receipt_data, raw_ocr_text=ocr_res.raw_text).to_dict()
     return {
         "success": True,
         "receipt_data": receipt_data.model_dump(),
+        "classification": classification_base,
         "is_valid": is_valid,
         "needs_human_review": needs_review,
         "validation_issues": [
@@ -649,6 +664,27 @@ def export_excel(req: ExportExcelRequest):
         )
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Lỗi tạo tệp Excel: {exc}")
+
+
+@app.get("/api/charts/{filename}")
+def get_benchmark_chart(filename: str):
+    """Tải file biểu đồ đối chứng thực nghiệm độ phân giải cao (300 DPI PNG)."""
+    safe_name = Path(filename).name
+    if not safe_name.endswith(".png"):
+        raise HTTPException(status_code=400, detail="Chỉ hỗ trợ tệp biểu đồ định dạng .png")
+    target = config.paths.experiments_dir / "charts" / safe_name
+    if not target.exists() or not target.is_file():
+        raise HTTPException(status_code=404, detail=f"Không tìm thấy biểu đồ: {safe_name}")
+    return FileResponse(str(target), media_type="image/png")
+
+
+@app.get("/favicon.ico", include_in_schema=False)
+def serve_favicon():
+    """Phục vụ logo favicon chuẩn cho thanh tab trình duyệt."""
+    fav_svg = STATIC_DIR / "favicon.svg"
+    if fav_svg.exists():
+        return FileResponse(str(fav_svg), media_type="image/svg+xml")
+    raise HTTPException(status_code=404, detail="Favicon not found")
 
 
 @app.get("/", response_class=HTMLResponse)
