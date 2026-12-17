@@ -54,12 +54,13 @@ Chỉ trích xuất thông tin CÓ THẬT trong văn bản OCR đầu vào thàn
   "payment_method": string hoặc null
 }
 Quy tắc BẮT BUỘC:
-1. CẤM TUYỆT ĐỐI tự bịa hoặc điền dữ liệu mẫu giả (KHÔNG điền "Điện Máy Xanh", "123 Đường...", "0987654321", "00123456789", "INV-123456789", hay chép lại mô tả kiểu dữ liệu). Không thấy trong văn bản OCR -> trả về null.
-2. Mọi số tiền phải là số nguyên dương VNĐ (ví dụ '25k' -> 25000, '154.500' -> 154500).
+1. CẤM TUYỆT ĐỐI tự bịa hoặc điền dữ liệu mẫu giả. Không thấy trong văn bản OCR -> trả về null.
+2. Mọi số tiền phải là số nguyên dương VNĐ (bỏ dấu chấm/phẩy hàng nghìn, đơn vị 'k' nhân 1000).
 3. Phân biệt rõ 'total_cost' (Tổng cộng tiền thanh toán / Phải trả) với 'Tiền khách đưa' và 'Tiền thừa'.
 4. Với hóa đơn GTGT nhiều dòng hàng, lấy dòng TỔNG CỘNG cuối bảng cho subtotal / vat_amount / total_cost, không lấy nhầm tiền của 1 mặt hàng đơn lẻ.
 5. Kiểm tra ràng buộc kế toán: subtotal - (discount or 0) + (vat_amount or 0) == total_cost.
-6. Chỉ xuất duy nhất 1 JSON object hợp lệ, không thêm lời giải thích.
+6. Hóa đơn siêu thị Việt Nam thường in 2 dòng/món (dòng trên: [Mã vạch 8-13 số] Tên hàng; dòng dưới: [Giá bán:] [SL] [ĐVT: GOI/HOP/CAI/CHAI/CHA...] [Đơn giá] [Thành tiền]). Phải lấy CHỮ TÊN HÀNG (bỏ mã vạch số ở đầu) ghép với số tiền ở dòng dưới; TUYỆT ĐỐI KHÔNG điền mã vạch toàn số hoặc ĐVT làm item_name.
+7. Chỉ xuất duy nhất 1 JSON object hợp lệ, không thêm lời giải thích.
 """
 
 
@@ -362,19 +363,47 @@ class LLMExtractor(BaseExtractor):
                 raise LLMNotConfiguredError(reason)
             return self._local_nested_document_ai_inference(messages)
 
+        if self.provider == "ollama":
+            # Dùng endpoint gốc /api/chat của Ollama để áp dụng đầy đủ repeat_penalty, num_ctx và keep_alive ngắn (tránh kẹt VRAM 4GB)
+            ollama_root = re.sub(r"/v1/?$", "", self.base_url.rstrip("/"))
+            url = f"{ollama_root}/api/chat"
+            payload = {
+                "model": self.model,
+                "messages": messages,
+                "stream": False,
+                "format": "json",
+                "keep_alive": "20s",
+                "options": {
+                    "num_ctx": 4096,
+                    "num_predict": 1280,
+                    "temperature": 0.0,
+                    "repeat_penalty": 1.15,
+                    "repeat_last_n": 128,
+                },
+            }
+            data_bytes = json.dumps(payload).encode("utf-8")
+            req = urllib.request.Request(url, data=data_bytes, headers={"Content-Type": "application/json"}, method="POST")
+            try:
+                with urllib.request.urlopen(req, timeout=self.timeout_sec) as resp:
+                    body = resp.read().decode("utf-8")
+                    resp_json = json.loads(body)
+                    content = str((resp_json.get("message") or {}).get("content") or "")
+                    in_tokens = int(resp_json.get("prompt_eval_count") or len(data_bytes) // 4)
+                    out_tokens = int(resp_json.get("eval_count") or len(content) // 4)
+                    return content, in_tokens, out_tokens
+            except urllib.error.HTTPError as e:
+                err_body = e.read().decode("utf-8", errors="ignore")
+                raise RuntimeError(f"Lỗi gọi Ollama API HTTP {e.code}: {err_body}") from e
+            except Exception as e:
+                raise RuntimeError(f"Lỗi kết nối tới endpoint Ollama ({url}): {e}") from e
+
         url = f"{self.base_url}/chat/completions"
         payload = {
             "model": self.model,
             "messages": messages,
             "temperature": 0.0,
-            "max_tokens": 2048,
+            "max_tokens": 1280,
             "response_format": {"type": "json_object"},
-            "options": {
-                "num_ctx": 4096,
-                "num_predict": 2048,
-                "temperature": 0.0,
-            },
-            "keep_alive": "30m",
         }
         headers = {
             "Content-Type": "application/json",

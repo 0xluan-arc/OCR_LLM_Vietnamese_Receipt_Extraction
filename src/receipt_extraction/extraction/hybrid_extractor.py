@@ -181,9 +181,21 @@ class HybridNestedExtractor(BaseExtractor):
                         merged_updates[hf] = None
                         llm_evidence[hf] = False
 
-            if not llm_data.items and regex_data.items:
-                merged_updates["items"] = regex_data.items
-                llm_evidence["items"] = regex_evidence.get("items", True)
+            if regex_data.items:
+                if not llm_data.items:
+                    merged_updates["items"] = regex_data.items
+                    llm_evidence["items"] = regex_evidence.get("items", True)
+                elif llm_data.total_cost and llm_data.total_cost > 0:
+                    disc_m = llm_data.discount or 0
+                    vat_m = llm_data.vat_amount or 0
+                    llm_sum = sum((it.total_price or 0) for it in llm_data.items)
+                    reg_sum = sum((it.total_price or 0) for it in regex_data.items)
+                    llm_err = abs((llm_sum - disc_m + vat_m) - llm_data.total_cost)
+                    reg_err = abs((reg_sum - disc_m + vat_m) - llm_data.total_cost)
+                    # Nếu danh sách mặt hàng của LLM thiếu món (lệch tổng tiền > 1000đ) còn Regex khớp toán học hoàn hảo và nhiều món hơn -> lấy Regex
+                    if llm_err > 1000 and reg_err <= 500 and len(regex_data.items) > len(llm_data.items):
+                        merged_updates["items"] = regex_data.items
+                        llm_evidence["items"] = regex_evidence.get("items", True)
             if merged_updates:
                 llm_data = llm_data.model_copy(update=merged_updates)
                 llm_data = sanitize_and_ground_receipt_data(llm_data, raw_ocr_text=raw_ocr, recover_math=True)

@@ -174,43 +174,63 @@ def get_system_status() -> Dict[str, Any]:
     }
 
 
-@app.get("/api/samples")
-def list_sample_receipts() -> List[Dict[str, Any]]:
-    """Trả về danh sách 10 mẫu hóa đơn độ khó cao kiểm thử có sẵn trên hệ thống."""
-    samples_dir = config.paths.synthetic_test_10_dir
-    if not samples_dir.exists():
-        samples_dir = config.paths.samples_dir
+def _resolve_sample_dataset_dir(dataset: str = "synthetic_10") -> Path:
+    """Ánh xạ mã bộ dữ liệu sang thư mục ảnh tương ứng trên máy."""
+    ds = (dataset or "synthetic_10").lower().strip()
+    real_root = config.paths.self_captured_300_dir
+    mapping = {
+        "synthetic_10": config.paths.synthetic_test_10_dir,
+        "mcocr_private": real_root / "mcocr_private_test_data" / "test_images",
+        "mc_ocr": real_root / "mc_ocr" / "images",
+        "uit_mlreceipts": real_root / "uit_mlreceipts" / "images",
+    }
+    target = mapping.get(ds, config.paths.synthetic_test_10_dir)
+    if not target.exists() and ds == "synthetic_10":
+        return config.paths.samples_dir
+    return target
 
+
+@app.get("/api/samples")
+def list_sample_receipts(dataset: str = "synthetic_10", limit: int = 80) -> List[Dict[str, Any]]:
+    """Trả về danh sách ảnh hóa đơn kiểm thử theo bộ dữ liệu (mặc định 10 mẫu chuẩn; hỗ trợ 3 kho ảnh thực tế)."""
+    samples_dir = _resolve_sample_dataset_dir(dataset)
     if not samples_dir.exists():
         return []
 
     samples = []
-    jpg_files = sorted(list(samples_dir.glob("*.jpg")))
-    for f in jpg_files:
-        if f.name.startswith("sample_receipt"):
+    img_files = sorted(
+        [p for p in samples_dir.iterdir() if p.is_file() and p.suffix.lower() in (".jpg", ".jpeg", ".png", ".webp")]
+    )
+    cap = max(1, min(int(limit or 80), 300))
+    for f in img_files:
+        if dataset == "synthetic_10" and f.name.startswith("sample_receipt"):
             continue
-        # Tên hiển thị thân thiện
-        title = f.stem.replace("_", " ").title()
+        title = f.stem.replace("_", " ").title() if dataset == "synthetic_10" else f.name
         samples.append({
             "id": f.stem,
             "filename": f.name,
+            "dataset": dataset,
             "title": title,
             "has_gt_json": f.with_suffix(".json").exists(),
         })
+        if len(samples) >= cap:
+            break
     return samples
 
 
 @app.get("/api/samples/{filename}")
-def get_sample_image(filename: str):
-    """Tải file ảnh hóa đơn mẫu."""
-    samples_dir = config.paths.synthetic_test_10_dir
-    target = samples_dir / filename
+def get_sample_image(filename: str, dataset: str = "synthetic_10"):
+    """Tải file ảnh hóa đơn mẫu (hỗ trợ cả 10 mẫu chuẩn lẫn 3 kho ảnh thực tế)."""
+    safe_name = Path(filename).name
+    samples_dir = _resolve_sample_dataset_dir(dataset)
+    target = samples_dir / safe_name
     if not target.exists():
-        target = config.paths.samples_dir / filename
+        target = config.paths.samples_dir / safe_name
 
     if not target.exists() or not target.is_file():
-        raise HTTPException(status_code=404, detail=f"Không tìm thấy ảnh mẫu: {filename}")
-    return FileResponse(str(target), media_type="image/jpeg")
+        raise HTTPException(status_code=404, detail=f"Không tìm thấy ảnh mẫu: {safe_name}")
+    media_type = "image/png" if target.suffix.lower() == ".png" else "image/jpeg"
+    return FileResponse(str(target), media_type=media_type)
 
 
 def _build_agentic_pipeline_for_api(
@@ -412,7 +432,7 @@ def extract_receipt(
             "pipeline_trace": trace_steps_vlm,
         }
 
-    # 1. Tiền xử lý ảnh & Đánh giá chất lượng (Luồng Baseline cũ giữ nguyên 100%)
+    # 1. Tiền xử lý ảnh & Đánh giá chất lượng (Bật cắt nền + bù sáng khi người dùng tick Tiền xử lý ảnh thực địa)
     processed_bytes = image_bytes
     prep_meta = {}
     try:
@@ -420,9 +440,9 @@ def extract_receipt(
         proc_img, prep_meta, _ = preprocess_receipt_image(
             image_bytes,
             PreprocessOptions(
-                crop_receipt=False,
-                remove_shadows=False,
-                illumination_compensation=False,
+                crop_receipt=raw_enable_prep,
+                remove_shadows=raw_enable_prep,
+                illumination_compensation=raw_enable_prep,
                 deskew=True,
                 enhance_contrast=True,
                 clahe_clip_limit=2.0,

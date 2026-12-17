@@ -217,17 +217,18 @@ def validate_arithmetic_consistency(data: ReceiptData) -> List[ValidationIssue]:
                         severity=ValidationSeverity.WARNING,
                     )
                 )
-        elif data.total_cost is not None and data.discount is None and data.vat_amount is None:
-            if abs(sum_items - data.total_cost) > 1000:
+        elif data.total_cost is not None:
+            expected_total = sum_items - (data.discount or 0) + (data.vat_amount or 0)
+            if abs(expected_total - data.total_cost) > 1000:
                 issues.append(
                     ValidationIssue(
                         code="ITEMS_SUM_TOTAL_MISMATCH",
                         field_name="total_cost",
                         message=(
-                            f"Tổng thành tiền các mặt hàng ({sum_items:,} VND) khác Tổng thanh toán ({data.total_cost:,} VND) "
-                            "dù không ghi nhận VAT/Giảm giá."
+                            f"Tổng thành tiền các mặt hàng ({sum_items:,} VND) sau điều chỉnh Giảm giá/VAT ({expected_total:,} VND) "
+                            f"khác Tổng thanh toán ({data.total_cost:,} VND)."
                         ),
-                        severity=ValidationSeverity.INFO,
+                        severity=ValidationSeverity.WARNING,
                     )
                 )
 
@@ -361,8 +362,9 @@ def sanitize_and_ground_receipt_data(
         return data
 
     # ==========================================================================
-    # QUY TẮC 2: TÁCH NHÃN TỔNG QUÁT (GENERIC KEY-VALUE PREFIX STRIPPING)
+    # QUY TẮC 2: TÁCH NHÃN TỔNG QUÁT & CHẶN GIÁ TRỊ MẪU ẢO GIÁC (PLACEHOLDER GUARD)
     # ==========================================================================
+    _PLACEHOLDER_INV = {"inv-123456789", "123456789", "00123456789"}
     if data.invoice_number:
         clean_inv = re.sub(
             r"^(?:số\s*hđ|so\s*hd|số\s*hóa\s*đơn|so\s*hoa\s*don|số\s*phiếu|so\s*phieu|mã\s*gd|ma\s*gd|mã\s*hđ|ma\s*hd|số\s*bàn|so\s*ban|bàn\s*số|ban\s*so|bàn|ban|bill\s*no|pos|invoice\s*no)\s*[:\-\.]*\s*",
@@ -370,7 +372,15 @@ def sanitize_and_ground_receipt_data(
             str(data.invoice_number).strip(),
             flags=re.IGNORECASE,
         ).strip()
+        if clean_inv.lower() in _PLACEHOLDER_INV and raw_ocr_text and clean_inv.lower() not in raw_ocr_text.lower():
+            clean_inv = ""
         data.invoice_number = clean_inv if clean_inv else None
+
+    if data.seller_name:
+        sn_clean = str(data.seller_name).strip()
+        # Chặn trường hợp LLM lấy nhầm dòng "Tài khoản: 291003..." hoặc chuỗi thuần mã vạch làm tên cửa hàng
+        if re.match(r"^(?:tài\s*khoản|tai\s*khoan|stk|account)\s*[:\-]?\s*\d{6,}", sn_clean, flags=re.IGNORECASE) or re.fullmatch(r"[\d\s\-\.]+", sn_clean):
+            data.seller_name = None
 
     if data.payment_method:
         clean_pm = re.sub(
@@ -379,6 +389,13 @@ def sanitize_and_ground_receipt_data(
             str(data.payment_method).strip(),
             flags=re.IGNORECASE,
         ).strip()
+        # Chặn lời chào/cảm ơn, nhãn tiền khách trả, hoặc ĐVT bị nhầm là hình thức thanh toán
+        pm_norm = _strip_accents(clean_pm).lower().strip()
+        if clean_pm and (
+            re.search(r"(?:cam\s*on|hen\s*gap\s*lai|quy\s*khach|chao\s*mung|thank\s*you|tien\s*khach\s*(?:tra|dua)|khach\s*(?:tra|dua))", pm_norm)
+            or pm_norm in ("got", "goi", "hop", "cai", "chai", "cha", "lon")
+        ):
+            clean_pm = ""
         data.payment_method = clean_pm if clean_pm else None
 
     if data.seller_phone:
@@ -438,8 +455,9 @@ def sanitize_and_ground_receipt_data(
                         tax_in_phone_line = True
                         break
 
-        # Nếu không có từ khóa thuế trong OCR và tax_id là số điện thoại (10-11 số bắt đầu bằng 0)
+        # Nếu không có từ khóa thuế trong OCR và tax_id là số điện thoại (10-11 số) hoặc mã vạch sản phẩm (12-13 số, vd: 2910357000000)
         is_vietnam_phone_format = bool(len(tax_digits) in (10, 11) and tax_digits.startswith("0") and tax_digits[1] in "357892")
+        is_barcode_not_tax = bool(not raw_has_tax_kw and len(tax_digits) in (12, 13))
 
         if has_phone_keyword_in_tax or matches_phone or (not raw_has_tax_kw and (tax_in_phone_line or is_vietnam_phone_format)):
             # Chuyển sang seller_phone nếu seller_phone chưa có
@@ -447,10 +465,80 @@ def sanitize_and_ground_receipt_data(
                 clean_phone_val = re.sub(r"^(?:sđt|sdt|đt|dt|tel|hotline)\s*[:\-\.]*\s*", "", tax_str, flags=re.IGNORECASE).strip()
                 data.seller_phone = clean_phone_val
             data.tax_id = None
+        elif is_barcode_not_tax:
+            data.tax_id = None
 
     # ==========================================================================
-    # QUY TẮC 4: LÀM SẠCH CỘT SỐ LƯỢNG BỊ DÍNH VÀO ĐUÔI ITEM_NAME
+    # QUY TẮC 4: LOẠI BỎ DÒNG TỔNG KẾT / THANH TOÁN / ĐVT / MÃ VẠCH BỊ NHẬN NHẦM LÀ MẶT HÀNG
+    #            & KHÔI PHỤC TÊN SẢN PHẨM THẬT TỪ MÃ VẠCH TRÊN VĂN BẢN OCR
     # ==========================================================================
+    _non_item_payment_re = re.compile(
+        r"^(?:tien\s*khach\s*(?:tra|dua)|khach\s*(?:tra|dua)|tien\s*mat|tien\s*(?:thua|thoi|tra\s*lai)|"
+        r"tra\s*lai|chuyen\s*khoan|tong\s*(?:cong|tien|thanh\s*toan|so)|tam\s*tinh|thue\s*(?:vat|gtgt)|"
+        r"thanh\s*tien|the\s*(?:visa|master|atm|jcb|napas)|vi\s*dien\s*tu|vinid|"
+        r"phai\s*(?:t\.?\s*toan|thanh\s*toan|tra)|giam\s*gia|chiet\s*khau|cash|change|subtotal|total|"
+        r"gia\s*ban|gia\s*dang\s*ky|mat\s*hang|ten\s*hang|san\s*pham)\b",
+        flags=re.IGNORECASE,
+    )
+    _unit_only_re = re.compile(
+        r"^(?:goi|hop|cai|chai|cha|lon|bich|kg|gr|g|thung|vi|tui|ly|phan|bo|doi|cay|tuyp|lo|cuon|"
+        r"chiec|quyen|cu|qua|trai|mieng|dia|to|bat|suat|cap|set|hu|loc|bao|can|pcs|unit|box|bag|pack)$",
+        flags=re.IGNORECASE,
+    )
+
+    def _recover_name_from_barcode(barcode_digits: str, ocr_text: str) -> Optional[str]:
+        """Khi LLM điền nhầm mã vạch (vd: '291003160000') vào item_name, tự tìm tên sản phẩm đi kèm mã vạch đó trên OCR."""
+        if not barcode_digits or not ocr_text:
+            return None
+        ocr_lines_list = [ln.strip() for ln in ocr_text.splitlines() if ln.strip()]
+        for idx_l, ln in enumerate(ocr_lines_list):
+            if barcode_digits in re.sub(r"\s+", "", ln):
+                # Trường hợp 1 (Minimart): [Mã vạch] Tên sản phẩm nằm trên CÙNG 1 dòng
+                after_bc = re.sub(r"^.*?" + re.escape(barcode_digits) + r"\s*[\|\-:\.]*\s*", "", ln).strip()
+                after_bc = re.sub(r"\s+(?:NT|N0|NO)\s*$", "", after_bc).strip(" |.-_")
+                if len(after_bc) >= 3 and re.search(r"[A-Za-zÀ-ỹ]", after_bc) and not _unit_only_re.match(_strip_accents(after_bc).lower()):
+                    return after_bc
+                # Trường hợp 2 (VinCommerce): Tên sản phẩm nằm ở dòng NGAY PHÍA TRÊN dòng mã vạch
+                if idx_l > 0:
+                    prev_ln = ocr_lines_list[idx_l - 1]
+                    prev_clean = re.sub(r"\s+\d{1,3}(?:[\.,]\d{3})+.*$", "", prev_ln).strip(" |.-_")
+                    prev_norm = _strip_accents(prev_clean).lower()
+                    if (
+                        len(prev_clean) >= 3
+                        and re.search(r"[A-Za-zÀ-ỹ]", prev_clean)
+                        and not _non_item_payment_re.search(prev_norm)
+                        and not any(h in prev_norm for h in ("ten hang", "don gia", "thanh tien", "hoa don"))
+                    ):
+                        return prev_clean
+        return None
+
+    if data.items:
+        cleaned_items = []
+        for it in data.items:
+            raw_nm = (it.item_name or "").strip()
+            # Nếu item_name là mã vạch thuần số (7-14 chữ số), tự khôi phục tên sản phẩm thật từ OCR
+            digits_only_nm = re.sub(r"[\s\-\.]", "", raw_nm)
+            if digits_only_nm.isdigit() and 7 <= len(digits_only_nm) <= 15:
+                recovered_nm = _recover_name_from_barcode(digits_only_nm, raw_ocr_text)
+                if recovered_nm:
+                    it.item_name = recovered_nm
+                    raw_nm = recovered_nm
+            # Nếu item_name bị dính mã vạch ở đầu (vd: '291003160000 DG Rejoice...'), cắt bỏ mã vạch
+            elif re.match(r"^\d{7,14}\s+[A-Za-zÀ-ỹ]", raw_nm):
+                it.item_name = re.sub(r"^\d{7,14}\s+", "", raw_nm).strip()
+                raw_nm = it.item_name
+
+            nm_norm = re.sub(r"[:\-\.,\s]+", " ", _strip_accents(raw_nm).lower()).strip()
+            if not nm_norm or _non_item_payment_re.search(nm_norm) or _unit_only_re.match(nm_norm):
+                continue
+            # Chặn mã vạch 8-13 số bị nhận nhầm là giá tiền (>= 500 triệu VNĐ) hoặc dòng rỗng 0 đ
+            if (it.unit_price is not None and it.unit_price >= 500_000_000) or (it.total_price is not None and it.total_price >= 500_000_000):
+                continue
+            if (it.unit_price or 0) == 0 and (it.total_price or 0) == 0:
+                continue
+            cleaned_items.append(it)
+        data.items = cleaned_items
+
     for it in data.items:
         if it.item_name and it.quantity is not None:
             raw_name = it.item_name.strip()
@@ -478,12 +566,32 @@ def sanitize_and_ground_receipt_data(
                 return True
             if val <= 0:
                 return False
-            # Dùng regex boundary để tránh số 50k bị nhận nhầm là substring trong 150k
+            # Dùng regex boundary để tránh số 50k bị nhận nhầm là substring trong 150k,
+            # đồng thời chấp nhận nhiễu khoảng trắng (150 000) và hậu tố thập phân (,00 / .00)
             s = str(val)
             dot_s = f"{val:,}".replace(",", ".")
             comma_s = f"{val:,}"
-            pat = r"(?:^|\D)(?:" + re.escape(s) + r"|" + re.escape(dot_s) + r"|" + re.escape(comma_s) + r")(?:\D|$)"
-            if re.search(pat, raw_ocr_fixed) or re.search(pat, norm_ocr_denoised) or (s in norm_ocr):
+            space_s = f"{val:,}".replace(",", " ")
+            flex_s = comma_s.replace(",", r"[.,\s]+")
+            pat = (
+                r"(?:^|\D)(?:"
+                + re.escape(s)
+                + r"|"
+                + re.escape(dot_s)
+                + r"|"
+                + re.escape(comma_s)
+                + r"|"
+                + re.escape(space_s)
+                + r"|"
+                + flex_s
+                + r")(?:[.,]00)?(?:\D|$)"
+            )
+            if (
+                re.search(pat, raw_ocr_fixed)
+                or re.search(pat, norm_ocr_denoised)
+                or (s in norm_ocr)
+                or (s in norm_ocr_denoised)
+            ):
                 return True
             if val >= 1000 and val % 1000 == 0:
                 sk = f"{val // 1000}k"
@@ -552,13 +660,15 @@ def sanitize_and_ground_receipt_data(
             if not discount_grounded or not has_discount_kw:
                 data.discount = scanned_discounts[0] if (scanned_discounts and has_discount_kw) else None
 
-        # (b) Kiểm tra VAT
+        # (b) Kiểm tra VAT (chặn VAT ảo giác hoặc VAT vô lý >= 35% Tổng thanh toán)
         has_vat_kw = bool(
             re.search(r"(?:vat|thue\s*gtgt|thue|pb1\b|tax\b)", _strip_accents(raw_ocr_text).lower())
         )
         if data.vat_amount is not None:
-            if not vat_grounded or not has_vat_kw:
-                data.vat_amount = scanned_vats[0] if (scanned_vats and has_vat_kw) else None
+            is_absurd_vat = bool(data.total_cost and data.total_cost > 0 and data.vat_amount >= int(0.35 * data.total_cost))
+            if not vat_grounded or not has_vat_kw or is_absurd_vat:
+                valid_vats = [v for v in scanned_vats if not (data.total_cost and v >= int(0.35 * data.total_cost))]
+                data.vat_amount = valid_vats[0] if (valid_vats and has_vat_kw) else None
 
         # (c) Chặn ảo giác toán học đối với Subtotal:
         # - Nếu subtotal do LLM sinh ra KHÔNG TỒN TẠI trong văn bản raw_ocr_text (ảo giác):
@@ -582,8 +692,8 @@ def sanitize_and_ground_receipt_data(
             else:
                 data.subtotal = None
 
-        # (d) Khôi phục Total Cost nếu bị ảo giác (chỉ nhận giá trị thực sự có trên OCR)
-        if not total_grounded:
+        # (d) Khôi phục Total Cost nếu bị trống (None) hoặc bị ảo giác
+        if data.total_cost is None or not total_grounded:
             disc = data.discount or 0
             vat = data.vat_amount or 0
             sub = data.subtotal or (sum_items if (sum_items > 0 and is_grounded(sum_items)) else 0)
@@ -595,14 +705,27 @@ def sanitize_and_ground_receipt_data(
                     if expected_total > 0 and abs(c - expected_total) <= 1000:
                         best_candidate = c
                         break
+                if best_candidate is None and sum_items > 0:
+                    for c in scanned_totals:
+                        if abs(c - sum_items) <= 1000:
+                            best_candidate = c
+                            break
                 if best_candidate is None:
                     best_candidate = scanned_totals[-1]
-            elif expected_total > 0 and is_grounded(expected_total):
+            elif data.total_cost is not None and expected_total > 0 and is_grounded(expected_total):
                 best_candidate = expected_total
-            elif sum_items > 0 and is_grounded(sum_items):
+            elif data.total_cost is not None and sum_items > 0 and is_grounded(sum_items):
                 best_candidate = sum_items
+            elif data.total_cost is None and sum_items > 0 and len(data.items) >= 2:
+                # Khi OCR mất dòng 'Tổng cộng' nhưng đã bóc đủ >= 2 mặt hàng có thành tiền hợp lệ
+                best_candidate = sum_items - disc + vat if (sum_items - disc + vat) > 0 else sum_items
 
-            data.total_cost = best_candidate
+            if best_candidate is not None:
+                data.total_cost = best_candidate
+            elif data.total_cost is not None and data.total_cost <= 0:
+                data.total_cost = None
+            # Nếu không tìm thấy ứng viên thay thế tốt hơn trên OCR, giữ lại số LLM trích xuất được
+            # để check_hallucination() gắn cờ WARNING cho người dùng kiểm duyệt thay vì xóa trắng về 0 đ.
 
         # (e) Nếu subtotal chưa có mà trên OCR có dòng tạm tính rõ ràng thì lấy từ dòng tạm tính;
         # tuyệt đối không tự suy diễn subtotal nếu không có đối chứng trên OCR
@@ -728,20 +851,123 @@ def sanitize_and_ground_receipt_data(
             if data.timestamp is None or (len(data.timestamp) <= 10 and len(ref_data.timestamp) > 10 and ref_data.timestamp.startswith(data.timestamp)):
                 data.timestamp = ref_data.timestamp
 
+        # Xóa Giảm giá vô lý < 500đ (vd: LLM nhầm 'Tổng SL sản phẩm: 28' thành Giảm giá = 28đ)
+        if data.discount is not None and 0 < data.discount < 500:
+            data.discount = None
+
+        # Khôi phục total_cost khi LLM sinh số ảo giác không tồn tại trong văn bản OCR (vd: 245.000 / 252.772) còn Regex bắt đúng số có trong OCR (253.000)
+        if (
+            raw_ocr_text
+            and data.total_cost is not None
+            and not is_grounded(data.total_cost)
+            and ref_data.total_cost is not None
+            and ref_data.total_cost > 0
+            and is_grounded(ref_data.total_cost)
+        ):
+            data.total_cost = ref_data.total_cost
+
+        # Chặn lỗi LLM tự bịa Giảm giá bằng đúng Tổng tiền (vd: discount=253.000, total_cost=1.250 khi hóa đơn KHÔNG có dòng Giảm giá/KM)
+        if data.discount is not None and data.discount > 0 and raw_ocr_text:
+            ocr_low_disc = _strip_accents(raw_ocr_text).lower()
+            has_disc_kw = bool(
+                re.search(r"\b(?:giam\s*gia|da\s*giam|a\s*giam|chiet\s*khau|khuyen\s*mai|km|voucher|discount|ck)\b", ocr_low_disc)
+            )
+            if not has_disc_kw and (data.total_cost is None or data.discount >= data.total_cost * 2):
+                if data.total_cost is not None and data.discount > data.total_cost and ref_data.total_cost and abs(ref_data.total_cost - data.discount) <= 500:
+                    data.total_cost = ref_data.total_cost
+                data.discount = None
+
+        # Loại bỏ số điện thoại giả (placeholder ảo giác như 0987654321 / 0123456789 khi dòng Tel: bị bỏ trống)
+        if data.seller_phone:
+            ph_digits = re.sub(r"[^\d]", "", str(data.seller_phone))
+            if ph_digits in ("0987654321", "0123456789", "0901234567", "0000000000", "1234567890"):
+                data.seller_phone = None
+
+        # Sửa lỗi LLM đảo ngược cột Đơn giá (vd: 34.300 hoặc 20.8) sang cột Số lượng (SL) trên hóa đơn siêu thị 'Đơn giá | SL | T.Tiền'
+        for it in data.items:
+            if (
+                it.quantity is not None
+                and it.quantity >= 1000
+                and it.total_price is not None
+                and it.total_price > 0
+                and (it.unit_price is None or it.unit_price <= 100)
+            ):
+                est_qty = float(it.total_price) / float(it.quantity)
+                if 0.01 <= est_qty <= 500.0:
+                    qty_clean = float(int(round(est_qty))) if abs(est_qty - round(est_qty)) < 0.02 else round(est_qty, 3)
+                    if abs(qty_clean * float(it.quantity) - float(it.total_price)) <= 500.0:
+                        it.unit_price = int(round(it.quantity))
+                        it.quantity = qty_clean
+            elif (
+                # Trường hợp LLM đọc '20.800  1  20.800' thành quantity=20.8 (float) và unit_price=1 -> bị chuẩn hóa thành 1000
+                it.quantity is not None
+                and it.quantity >= 2.0
+                and not float(it.quantity).is_integer()
+                and it.unit_price is not None
+                and it.unit_price >= 1000
+                and it.unit_price % 1000 == 0
+                and 1 <= (it.unit_price // 1000) <= 50
+                and it.total_price is not None
+                and it.total_price > 0
+                and not re.search(r"/\s*kg\b|\bkg\b", it.item_name or "", flags=re.IGNORECASE)
+            ):
+                cand_qty = float(it.unit_price // 1000)
+                cand_up = int(round(float(it.quantity) * 1000.0))
+                if abs(cand_qty * cand_up - float(it.total_price)) <= 500.0:
+                    it.quantity = cand_qty
+                    it.unit_price = cand_up
+            elif (
+                (it.unit_price is None or it.unit_price == 0)
+                and it.quantity is not None
+                and 0.0 < it.quantity < 1000.0
+                and it.total_price is not None
+                and it.total_price > 0
+            ):
+                it.unit_price = int(round(float(it.total_price) / float(it.quantity)))
+
         # Kiểm định LSS trên danh sách mặt hàng (Items Arithmetic & Name Grounding)
         is_purchase_note = any((it.item_name or "").startswith("Article ") for it in ref_data.items)
         curr_items_sum = sum((it.total_price or 0) for it in data.items)
-        has_corrupted_item = (not is_purchase_note) and any(
-            len((it.item_name or "").strip()) < 7
-            or bool(re.search(r"\d{2,3}[\.,]\d{3}", it.item_name or ""))
-            or (it.quantity is not None and it.unit_price is not None and it.total_price is not None and abs(it.quantity * it.unit_price - it.total_price) > 100)
-            for it in data.items
+
+        # Phát hiện lỗi LLM lặp cùng 1 tên món (vd: 'sữa chua nếp cẩm vnm') cho >= 4 dòng khác đơn giá
+        _repeated_name_hallucination = False
+        if len(data.items) >= 4:
+            _core_names: Dict[str, set] = {}
+            for it in data.items:
+                c_nm = re.sub(r"^(?:hop|cai|goi|gio|chai|lon|bich)\s+", "", _strip_accents((it.item_name or "").strip()).lower()).strip()
+                if len(c_nm) >= 5:
+                    _core_names.setdefault(c_nm, set()).add(it.unit_price or 0)
+            if any(len(prices) >= 3 for prices in _core_names.values()):
+                _repeated_name_hallucination = True
+
+        has_corrupted_item = (not is_purchase_note) and (
+            _repeated_name_hallucination
+            or any(
+                len((it.item_name or "").strip()) < 2
+                or not re.search(r"[A-Za-zÀ-ỹ]", it.item_name or "")
+                or bool(re.match(r"^vat\s*\d{1,2}\s*%?$", (it.item_name or "").strip(), flags=re.IGNORECASE))
+                or bool(re.search(r"\d{2,3}[\.,]\d{3}", it.item_name or ""))
+                or (it.quantity is not None and it.unit_price is not None and it.total_price is not None and abs(it.quantity * it.unit_price - it.total_price) > 100)
+                for it in data.items
+            )
         )
-        items_sum_mismatch = (not is_purchase_note) and (data.subtotal is not None and data.subtotal > 0 and curr_items_sum > 0 and abs(curr_items_sum - data.subtotal) > 1000)
+        target_items_sum = (
+            data.subtotal
+            if (data.subtotal is not None and data.subtotal > 0)
+            else (data.total_cost if (data.total_cost is not None and data.total_cost > 0 and not data.discount and not data.vat_amount) else None)
+        )
+        items_sum_mismatch = (not is_purchase_note) and (
+            target_items_sum is not None and curr_items_sum > 0 and abs(curr_items_sum - target_items_sum) > 1000
+        )
 
         if (not data.items or has_corrupted_item or items_sum_mismatch or is_purchase_note) and ref_data.items:
             ref_sum = sum((it.total_price or 0) for it in ref_data.items)
-            if is_purchase_note or data.subtotal is None or abs(ref_sum - data.subtotal) <= 1000 or not data.items or has_corrupted_item:
+            # Chỉ ghi đè danh sách mặt hàng của LLM bằng Regex khi:
+            # - LLM không trích xuất được món nào / có món bị hỏng / là Purchase Note, HOẶC
+            # - Regex khớp toán học với subtotal/total_cost tốt hơn rõ rệt và không làm giảm số lượng mặt hàng hợp lệ.
+            regex_matches_target = (target_items_sum is not None and abs(ref_sum - target_items_sum) <= 1000)
+            llm_matches_target = (target_items_sum is not None and abs(curr_items_sum - target_items_sum) <= 1000)
+            if is_purchase_note or not data.items or has_corrupted_item or (regex_matches_target and not llm_matches_target and len(ref_data.items) >= len(data.items)):
                 data.items = ref_data.items
 
         # Khôi phục mặt hàng viết tắt đơn vị 'k' (ví dụ: 'Lau Thai hai san 1 180k 180k') khi ref_data.items chưa bắt được
@@ -759,6 +985,22 @@ def sanitize_and_ground_receipt_data(
                         k_items.append(ReceiptItem(item_name=nm_k, quantity=qty_k, unit_price=up_k, total_price=tp_k))
             if k_items:
                 data.items = k_items
+
+        # Khôi phục Tạm tính (subtotal) khi hóa đơn có Giảm giá / VAT nhưng LLM gán nhầm subtotal == total_cost
+        if recover_math and data.items and data.total_cost is not None and data.total_cost > 0:
+            item_totals_final = [it.total_price for it in data.items if it.total_price is not None]
+            if item_totals_final and len(item_totals_final) == len(data.items):
+                sum_items_final = sum(item_totals_final)
+                disc_v = data.discount or 0
+                vat_v = data.vat_amount or 0
+                if (disc_v > 0 or vat_v > 0) and sum_items_final > 0:
+                    if abs((sum_items_final - disc_v + vat_v) - data.total_cost) <= 500:
+                        if (
+                            data.subtotal is None
+                            or data.subtotal == data.total_cost
+                            or abs((data.subtotal - disc_v + vat_v) - data.total_cost) > 1000
+                        ):
+                            data.subtotal = sum_items_final
 
     return data
 

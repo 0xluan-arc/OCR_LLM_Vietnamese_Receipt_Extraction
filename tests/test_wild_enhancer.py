@@ -182,3 +182,22 @@ def test_wild_enhancer_shadow_glare_preserves_text():
     assert abs(left_after - right_after) < abs(left_before - right_before) * 0.45
     # Nét chữ tối vẫn phải được bảo toàn (không bị tẩy trắng toàn bộ)
     assert int(np.count_nonzero(cv2.cvtColor(res.image, cv2.COLOR_BGR2GRAY) < 120)) > 500
+
+
+def test_detect_receipt_quad_rejects_straight_or_corner_clipped_receipt():
+    """Hóa đơn đã gần thẳng hoặc có góc dưới-phải bị bóng/vát KHÔNG được warp làm cắt mất dòng Tổng tiền."""
+    from receipt_extraction.preprocess.wild_enhancer import detect_receipt_quad
+
+    # 1. Hóa đơn chụp gần thẳng trên nền gỗ tối -> không cần warp
+    canvas = np.full((1000, 760, 3), 45, dtype=np.uint8)
+    cv2.rectangle(canvas, (70, 60), (690, 940), (245, 245, 245), thickness=-1)
+    assert detect_receipt_quad(canvas) is None
+
+    # 2. Hóa đơn bị bóng đổ che vát chéo góc dưới-phải (tạo đa giác 5 cạnh/méo) -> phải từ chối warp để bảo toàn góc
+    shadow_clipped = canvas.copy()
+    cv2.fillConvexPoly(
+        shadow_clipped,
+        np.array([[450, 940], [690, 940], [690, 620]], dtype=np.int32),
+        (45, 45, 45),
+    )
+    assert detect_receipt_quad(shadow_clipped) is None

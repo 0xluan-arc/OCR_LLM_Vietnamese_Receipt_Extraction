@@ -414,16 +414,18 @@ class SmallVLMOCREngine(BaseOCREngine):
         url: str,
         payload: Dict[str, Any],
         headers: Optional[Dict[str, str]] = None,
+        timeout: Optional[float] = None,
     ) -> Dict[str, Any]:
         req_headers = {"Content-Type": "application/json"}
         if headers:
             req_headers.update(headers)
+        effective_timeout = self.timeout_sec if timeout is None else timeout
         if self.custom_http_fn is not None:
-            return self.custom_http_fn(url, payload, req_headers, self.timeout_sec)
+            return self.custom_http_fn(url, payload, req_headers, int(effective_timeout))
 
         data = json.dumps(payload).encode("utf-8")
         req = urllib.request.Request(url, data=data, headers=req_headers, method="POST")
-        with urllib.request.urlopen(req, timeout=self.timeout_sec) as resp:
+        with urllib.request.urlopen(req, timeout=effective_timeout) as resp:
             body = resp.read().decode("utf-8")
             return json.loads(body) if body.strip() else {}
 
@@ -457,18 +459,53 @@ class SmallVLMOCREngine(BaseOCREngine):
 
         return False, f"Backend '{self.backend}' chưa được hỗ trợ."
 
-    def _infer_via_backend(self, image_bytes: bytes, prompt: str, num_predict: int = 1024) -> str:
+    def _infer_via_backend(self, image_bytes: bytes, prompt: str, num_predict: int = 768) -> str:
         if self.custom_infer_fn is not None:
             return self.custom_infer_fn(image_bytes, prompt)
 
-        vlm_bytes = _resize_image_bytes_for_vlm(image_bytes, max_side=self.max_image_side)
+        low_vram = config.agentic.vlm_max_vram_gb <= 4.5
+        effective_max_side = self.max_image_side
+        if low_vram:
+            # Hóa đơn dài (tỷ lệ cao/rộng >= 1.85 sau khi cắt nền thừa) cần giữ cạnh dài tới 960px để chữ không bị bẹp ngang
+            is_tall_receipt = False
+            try:
+                import cv2
+                import numpy as np
+                _arr = np.frombuffer(image_bytes, dtype=np.uint8)
+                _im = cv2.imdecode(_arr, cv2.IMREAD_COLOR)
+                if _im is not None and _im.shape[1] > 0 and (_im.shape[0] / float(_im.shape[1])) >= 1.85:
+                    is_tall_receipt = True
+            except Exception:
+                pass
+            cap_side = 960 if is_tall_receipt else 768
+            if effective_max_side > cap_side:
+                effective_max_side = cap_side
+        vlm_bytes = _resize_image_bytes_for_vlm(image_bytes, max_side=effective_max_side)
         b64_img = base64.b64encode(vlm_bytes).decode("utf-8")
 
         if self.backend == "ollama":
+            # Giải phóng mọi model LLM text đang chiếm VRAM (vd: qwen2.5:1.5b/3b) trước khi nạp VLM trên GPU 4GB
+            if low_vram:
+                try:
+                    ps_req = urllib.request.Request(f"{self.base_url}/api/ps", headers={"User-Agent": "SmallVLM-OCR/1.0"})
+                    with urllib.request.urlopen(ps_req, timeout=2.0) as ps_resp:
+                        ps_data = json.loads(ps_resp.read().decode("utf-8"))
+                    for running_m in ps_data.get("models", []):
+                        r_name = running_m.get("name", "")
+                        if r_name and self.model_name not in r_name:
+                            self._http_post_json(
+                                f"{self.base_url}/api/generate",
+                                {"model": r_name, "prompt": "", "keep_alive": 0, "stream": False},
+                                timeout=5.0,
+                            )
+                except Exception:
+                    pass
+
             url = f"{self.base_url}/api/chat"
             payload = {
                 "model": self.model_name,
                 "stream": False,
+                "keep_alive": 0 if low_vram else "15s",
                 "messages": [
                     {
                         "role": "user",
@@ -476,7 +513,13 @@ class SmallVLMOCREngine(BaseOCREngine):
                         "images": [b64_img],
                     }
                 ],
-                "options": {"temperature": 0.0, "num_predict": int(num_predict)},
+                "options": {
+                    "temperature": 0.0,
+                    "num_ctx": 3072,
+                    "num_predict": int(num_predict),
+                    "repeat_penalty": 1.15,
+                    "repeat_last_n": 128,
+                },
             }
             resp = self._http_post_json(url, payload)
             return str((resp.get("message") or {}).get("content") or resp.get("response") or "")

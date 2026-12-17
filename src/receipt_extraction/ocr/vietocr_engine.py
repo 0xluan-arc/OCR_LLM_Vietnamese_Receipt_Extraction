@@ -392,9 +392,11 @@ def clean_tabular_document_for_ocr(pil_img: Image.Image) -> Tuple[Image.Image, b
 
 
 def _resolve_local_vietocr_weights(model_name: str) -> Optional[Path]:
-    """Tìm tệp trọng số VietOCR (.pth) đã tải sẵn trên ổ đĩa cục bộ (D:\\NCKH\\VietOCR_Weights hoặc Temp)."""
+    """Tìm tệp trọng số VietOCR (.pth) đã tải sẵn trên ổ đĩa cục bộ."""
     fname = f"{model_name}.pth"
+    proj_weights = Path(__file__).resolve().parents[3] / "artifacts" / "vietocr_weights"
     candidates = [
+        proj_weights / fname,
         Path(os.environ.get("TORCH_HOME", r"D:\NCKH\VietOCR_Weights")) / fname,
         Path(r"D:\NCKH\VietOCR_Weights") / fname,
         Path(tempfile.gettempdir()) / fname,
@@ -766,47 +768,89 @@ class PaddleVietOCREngine(VietOCREngine):
 
         return True, None
 
+    def _init_paddle_instance(self, for_det_only: bool = False) -> Tuple[Any, bool]:
+        """Khởi tạo PaddleOCR tương thích cả bản v3.x (predict) và v2.x (ocr)."""
+        import inspect
+        from paddleocr import PaddleOCR
+
+        sig_params = set(inspect.signature(PaddleOCR.__init__).parameters.keys())
+        is_v3 = "use_textline_orientation" in sig_params or "use_doc_orientation_classify" in sig_params
+        if is_v3:
+            inst = PaddleOCR(
+                use_doc_orientation_classify=False,
+                use_doc_unwarping=False,
+                use_textline_orientation=not for_det_only,
+                lang="vi",
+            )
+            return inst, True
+
+        inst = PaddleOCR(
+            use_angle_cls=True,
+            lang="vi",
+            det=True,
+            rec=not for_det_only,
+            show_log=False,
+        )
+        return inst, False
+
     def _detect_lines(self, pil_img: Image.Image) -> List[OCRBoundingBox]:
-        """Sử dụng PaddleOCR (det=True, rec=False) để phát hiện tọa độ các dòng chữ, gom cụm theo dòng ngang."""
+        """Sử dụng PaddleOCR (DBNet v2/v3) để phát hiện tọa độ các dòng chữ, gom cụm theo dòng ngang."""
         if self.custom_detector is not None:
             return self.custom_detector(pil_img)
 
         w_img, h_img = pil_img.size
         if self.has_paddle_detector():
             try:
-                from paddleocr import PaddleOCR
-
                 if self._paddle_det is None:
-                    self._paddle_det = PaddleOCR(
-                        use_angle_cls=True,
-                        lang="vi",
-                        det=True,
-                        rec=False,
-                        show_log=False,
-                    )
+                    self._paddle_det = self._init_paddle_instance(for_det_only=True)
 
+                det_inst, is_v3 = self._paddle_det
                 img_np = np.array(pil_img)
-                det_res = self._paddle_det.ocr(img_np, det=True, rec=False, cls=False)
                 raw_boxes: List[OCRBoundingBox] = []
 
-                if det_res and isinstance(det_res, list):
-                    polys = det_res[0] if (len(det_res) > 0 and isinstance(det_res[0], list)) else det_res
-                    for poly in polys:
-                        if not poly or not isinstance(poly, (list, tuple)):
-                            continue
-                        try:
-                            xs = [int(round(pt[0])) for pt in poly]
-                            ys = [int(round(pt[1])) for pt in poly]
-                            raw_boxes.append(
-                                OCRBoundingBox(
-                                    x_min=max(0, min(xs) - 3),
-                                    y_min=max(0, min(ys) - 2),
-                                    x_max=min(w_img, max(xs) + 3),
-                                    y_max=min(h_img, max(ys) + 2),
+                if is_v3 and hasattr(det_inst, "predict"):
+                    pred_res = det_inst.predict(img_np)
+                    for page in pred_res or []:
+                        polys = None
+                        if isinstance(page, dict):
+                            polys = page.get("dt_polys") or page.get("rec_polys")
+                        elif hasattr(page, "get"):
+                            polys = page.get("dt_polys") or page.get("rec_polys")
+                        for poly in polys or []:
+                            try:
+                                pts = np.asarray(poly)
+                                xs = [int(round(float(pt[0]))) for pt in pts]
+                                ys = [int(round(float(pt[1]))) for pt in pts]
+                                raw_boxes.append(
+                                    OCRBoundingBox(
+                                        x_min=max(0, min(xs) - 3),
+                                        y_min=max(0, min(ys) - 2),
+                                        x_max=min(w_img, max(xs) + 3),
+                                        y_max=min(h_img, max(ys) + 2),
+                                    )
                                 )
-                            )
-                        except Exception:
-                            continue
+                            except Exception:
+                                continue
+                else:
+                    det_res = det_inst.ocr(img_np, det=True, rec=False, cls=False)
+                    if det_res and isinstance(det_res, list):
+                        polys = det_res[0] if (len(det_res) > 0 and isinstance(det_res[0], list)) else det_res
+                        for poly in polys:
+                            if not poly or not isinstance(poly, (list, tuple)):
+                                continue
+                            try:
+                                xs = [int(round(pt[0])) for pt in poly]
+                                ys = [int(round(pt[1])) for pt in poly]
+                                raw_boxes.append(
+                                    OCRBoundingBox(
+                                        x_min=max(0, min(xs) - 3),
+                                        y_min=max(0, min(ys) - 2),
+                                        x_max=min(w_img, max(xs) + 3),
+                                        y_max=min(h_img, max(ys) + 2),
+                                    )
+                                )
+                            except Exception:
+                                continue
 
                 if raw_boxes:
                     return merge_horizontal_boxes_into_lines(raw_boxes, w_img=w_img, h_img=h_img)
@@ -833,44 +877,63 @@ class PaddleVietOCREngine(VietOCREngine):
             if self.custom_recognizer is not None or predictor is not None:
                 return super().recognize(pil_img)
 
-            # 2. Nếu gói paddleocr đã được cài đặt trên máy: sử dụng trực tiếp PaddleOCR (det=True, rec=True, lang='vi')
+            # 2. Nếu gói paddleocr đã được cài đặt trên máy: sử dụng trực tiếp PaddleOCR (v3 predict hoặc v2 ocr)
             # kết hợp gom dòng ngang theo y-center để giữ nguyên 100% văn bản tiêu đề và bảng mặt hàng
             if self.has_paddle_detector():
                 try:
-                    from paddleocr import PaddleOCR
-
                     if self._paddle_full is None:
-                        self._paddle_full = PaddleOCR(
-                            use_angle_cls=True,
-                            lang="vi",
-                            det=True,
-                            rec=True,
-                            show_log=False,
-                        )
+                        self._paddle_full = self._init_paddle_instance(for_det_only=False)
+
+                    full_inst, is_v3 = self._paddle_full
                     img_np = np.array(pil_img)
-                    raw_res = self._paddle_full.ocr(img_np, det=True, rec=True, cls=True)
                     items: List[Tuple[OCRBoundingBox, str, float]] = []
-                    if raw_res and isinstance(raw_res, list):
-                        page = raw_res[0] if (len(raw_res) > 0 and isinstance(raw_res[0], list)) else raw_res
-                        for entry in page or []:
-                            if not entry or not isinstance(entry, (list, tuple)) or len(entry) < 2:
+
+                    if is_v3 and hasattr(full_inst, "predict"):
+                        pred_res = full_inst.predict(img_np)
+                        for page in pred_res or []:
+                            rec_texts = page.get("rec_texts") if hasattr(page, "get") else None
+                            rec_scores = page.get("rec_scores") if hasattr(page, "get") else None
+                            polys = (page.get("dt_polys") or page.get("rec_polys")) if hasattr(page, "get") else None
+                            if not rec_texts or not polys:
                                 continue
-                            poly, rec_info = entry[0], entry[1]
-                            if not isinstance(rec_info, (list, tuple)) or len(rec_info) < 2:
-                                continue
-                            txt = str(rec_info[0]).strip()
-                            conf = float(rec_info[1] or 0.0)
-                            if not txt:
-                                continue
-                            xs = [int(round(pt[0])) for pt in poly]
-                            ys = [int(round(pt[1])) for pt in poly]
-                            bb = OCRBoundingBox(
-                                x_min=max(0, min(xs)),
-                                y_min=max(0, min(ys)),
-                                x_max=min(w_img, max(xs)),
-                                y_max=min(h_img, max(ys)),
-                            )
-                            items.append((bb, txt, conf))
+                            for idx_p, (poly, raw_txt) in enumerate(zip(polys, rec_texts)):
+                                txt = str(raw_txt).strip()
+                                if not txt:
+                                    continue
+                                conf = float(rec_scores[idx_p]) if (rec_scores is not None and idx_p < len(rec_scores)) else 0.90
+                                pts = np.asarray(poly)
+                                xs = [int(round(float(pt[0]))) for pt in pts]
+                                ys = [int(round(float(pt[1]))) for pt in pts]
+                                bb = OCRBoundingBox(
+                                    x_min=max(0, min(xs)),
+                                    y_min=max(0, min(ys)),
+                                    x_max=min(w_img, max(xs)),
+                                    y_max=min(h_img, max(ys)),
+                                )
+                                items.append((bb, txt, conf))
+                    else:
+                        raw_res = full_inst.ocr(img_np, det=True, rec=True, cls=True)
+                        if raw_res and isinstance(raw_res, list):
+                            page = raw_res[0] if (len(raw_res) > 0 and isinstance(raw_res[0], list)) else raw_res
+                            for entry in page or []:
+                                if not entry or not isinstance(entry, (list, tuple)) or len(entry) < 2:
+                                    continue
+                                poly, rec_info = entry[0], entry[1]
+                                if not isinstance(rec_info, (list, tuple)) or len(rec_info) < 2:
+                                    continue
+                                txt = str(rec_info[0]).strip()
+                                conf = float(rec_info[1] or 0.0)
+                                if not txt:
+                                    continue
+                                xs = [int(round(pt[0])) for pt in poly]
+                                ys = [int(round(pt[1])) for pt in poly]
+                                bb = OCRBoundingBox(
+                                    x_min=max(0, min(xs)),
+                                    y_min=max(0, min(ys)),
+                                    x_max=min(w_img, max(xs)),
+                                    y_max=min(h_img, max(ys)),
+                                )
+                                items.append((bb, txt, conf))
 
                     if items:
                         # Sắp xếp và gom các cụm từ trên cùng một dòng ngang (trái sang phải) kèm phân tách cột Delta X

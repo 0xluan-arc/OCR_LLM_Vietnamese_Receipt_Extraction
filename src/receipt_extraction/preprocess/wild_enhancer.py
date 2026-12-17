@@ -310,8 +310,40 @@ def _order_quad_points(pts: np.ndarray) -> np.ndarray:
     return rect
 
 
+def _quad_internal_angles_deg(quad: np.ndarray) -> List[float]:
+    """Tính 4 góc trong (độ) của tứ giác đã sắp xếp (tl, tr, br, bl)."""
+    angles: List[float] = []
+    for i in range(4):
+        p_prev = quad[(i - 1) % 4]
+        p_curr = quad[i]
+        p_next = quad[(i + 1) % 4]
+        v1 = p_prev - p_curr
+        v2 = p_next - p_curr
+        n1 = float(np.linalg.norm(v1))
+        n2 = float(np.linalg.norm(v2))
+        if n1 < 1e-6 or n2 < 1e-6:
+            angles.append(0.0)
+            continue
+        cos_a = float(np.clip(np.dot(v1, v2) / (n1 * n2), -1.0, 1.0))
+        angles.append(float(np.degrees(np.arccos(cos_a))))
+    return angles
+
+
+def _expand_quad_safely(quad: np.ndarray, img_w: int, img_h: int, margin_ratio: float = 0.035) -> np.ndarray:
+    """Mở rộng nhẹ 4 đỉnh tứ giác ra ngoài quanh tâm để KHÔNG BAO GIỜ cắt mất chữ/giá tiền sát mép hóa đơn."""
+    center = np.mean(quad, axis=0)
+    expanded = center + (quad - center) * (1.0 + float(margin_ratio))
+    expanded[:, 0] = np.clip(expanded[:, 0], 0.0, float(max(0, img_w - 1)))
+    expanded[:, 1] = np.clip(expanded[:, 1], 0.0, float(max(0, img_h - 1)))
+    return expanded.astype(np.float32)
+
+
 def detect_receipt_quad(img: np.ndarray) -> Optional[np.ndarray]:
-    """Phát hiện 4 góc của tờ hóa đơn trên nền tương phản (trả về mảng (4, 2) float32 hoặc None)."""
+    """Phát hiện 4 góc của tờ hóa đơn trên nền tương phản (trả về mảng (4, 2) float32 hoặc None).
+
+    Áp dụng các bộ lọc hình học nghiêm ngặt (góc trong, tỷ lệ cạnh đối, độ bao phủ contour,
+    và loại bỏ trường hợp ảnh đã gần thẳng) để tuyệt đối không cắt xén góc/dòng Tổng tiền.
+    """
     if not CV2_AVAILABLE or img is None or img.size == 0:
         return None
     h, w = img.shape[:2]
@@ -321,7 +353,7 @@ def detect_receipt_quad(img: np.ndarray) -> Optional[np.ndarray]:
     gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) if len(img.shape) == 3 else img
     blurred = cv2.GaussianBlur(gray, (5, 5), 0)
 
-    # Kết hợp Otsu threshold và Canny để bắt viền giấy hóa đơn trên nền bàn tối/nhiễu
+    # Kết hợp Otsu threshold để bắt viền giấy hóa đơn trên nền bàn tối/nhiễu
     otsu_val, thresh = cv2.threshold(blurred, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
     if otsu_val < 20:
         return None
@@ -335,28 +367,56 @@ def detect_receipt_quad(img: np.ndarray) -> Optional[np.ndarray]:
     img_area = float(w * h)
     for cnt in sorted(contours, key=cv2.contourArea, reverse=True)[:3]:
         area = float(cv2.contourArea(cnt))
-        if area < 0.15 * img_area or area > 0.94 * img_area:
+        # Chỉ chỉnh phối cảnh khi tờ giấy nằm gọn rõ ràng trên nền (không quá nhỏ và không tràn sát khung)
+        if area < 0.15 * img_area or area > 0.85 * img_area:
             continue
         peri = cv2.arcLength(cnt, True)
-        approx = cv2.approxPolyDP(cnt, 0.03 * peri, True)
-        if len(approx) == 4 and cv2.isContourConvex(approx):
-            quad = _order_quad_points(approx.reshape(4, 2).astype(np.float32))
-            # Kiểm tra góc nghiêng/biến dạng có đáng kể để cần warp hay không
-            tl, tr, br, bl = quad
-            top_w = float(np.linalg.norm(tr - tl))
-            bot_w = float(np.linalg.norm(br - bl))
-            left_h = float(np.linalg.norm(bl - tl))
-            right_h = float(np.linalg.norm(br - tr))
-            if min(top_w, bot_w, left_h, right_h) < 60.0:
-                continue
-            # Kiểm tra tứ giác không quá gần khung chữ nhật sát viền ảnh
-            margin_touch = (
-                tl[0] < 5 and tl[1] < 5 and br[0] > w - 6 and br[1] > h - 6
-                and abs(top_w - bot_w) < 8 and abs(left_h - right_h) < 8
-            )
-            if margin_touch:
-                continue
-            return quad
+        # Dùng epsilon chặt hơn (0.02 * peri) để tránh approxPolyDP cắt chéo qua góc giấy hóa đơn
+        approx = cv2.approxPolyDP(cnt, 0.02 * peri, True)
+        if len(approx) != 4 or not cv2.isContourConvex(approx):
+            continue
+
+        quad = _order_quad_points(approx.reshape(4, 2).astype(np.float32))
+        tl, tr, br, bl = quad
+        top_w = float(np.linalg.norm(tr - tl))
+        bot_w = float(np.linalg.norm(br - bl))
+        left_h = float(np.linalg.norm(bl - tl))
+        right_h = float(np.linalg.norm(br - tr))
+        if min(top_w, bot_w, left_h, right_h) < 60.0:
+            continue
+
+        # 1. Kiểm tra tính đối xứng cạnh đối: tránh đỉnh bị trượt vào giữa cạnh làm cắt vát góc dưới-phải
+        w_ratio = min(top_w, bot_w) / max(top_w, bot_w, 1e-6)
+        h_ratio = min(left_h, right_h) / max(left_h, right_h, 1e-6)
+        if w_ratio < 0.68 or h_ratio < 0.68:
+            continue
+
+        # 2. Kiểm tra 4 góc trong phải gần góc vuông (65°..115°), loại bỏ tứ giác méo/cắt xéo giấy
+        angles = _quad_internal_angles_deg(quad)
+        if min(angles) < 65.0 or max(angles) > 115.0:
+            continue
+
+        # 3. Kiểm tra diện tích tứ giác bao phủ đủ >= 90% contour giấy gốc (không cắt hụt mảng giấy)
+        quad_area = float(cv2.contourArea(quad.reshape(-1, 1, 2)))
+        if quad_area < 0.90 * area:
+            continue
+
+        # 4. Nếu hóa đơn đã chiếm phần lớn khung hình (>= 65%) và gần thẳng -> KHÔNG cần warp (tránh cắt chữ sát mép)
+        top_angle = abs(float(np.degrees(np.arctan2(tr[1] - tl[1], max(1.0, tr[0] - tl[0])))))
+        bot_angle = abs(float(np.degrees(np.arctan2(br[1] - bl[1], max(1.0, br[0] - bl[0])))))
+        max_tilt = max(top_angle, bot_angle)
+        w_diff_ratio = abs(top_w - bot_w) / max(top_w, bot_w, 1e-6)
+        h_diff_ratio = abs(left_h - right_h) / max(left_h, right_h, 1e-6)
+        if area >= 0.65 * img_area and max_tilt < 4.0 and w_diff_ratio < 0.06 and h_diff_ratio < 0.06:
+            continue
+
+        # 5. Kiểm tra hóa đơn quá dài/hẹp đã chạm mép trên & dưới ảnh -> không warp vì dễ cắt dòng đầu/Tổng tiền
+        if (tl[1] < 8 or tr[1] < 8) and (bl[1] > h - 9 or br[1] > h - 9):
+            continue
+
+        # 6. Mở rộng lề an toàn 3.5% ra ngoài 4 góc để tuyệt đối bảo toàn các ký tự sát mép phải/đáy
+        safe_quad = _expand_quad_safely(quad, img_w=w, img_h=h, margin_ratio=0.035)
+        return safe_quad
     return None
 
 
@@ -398,6 +458,83 @@ def apply_perspective_correction(
         borderMode=cv2.BORDER_REPLICATE,
     )
     return warped, H
+
+
+def smart_margin_crop(
+    img: np.ndarray,
+    pad_x_ratio: float = 0.04,
+    pad_y_ratio: float = 0.03,
+) -> Tuple[np.ndarray, Optional[np.ndarray]]:
+    """Cắt sát an toàn phần nền thừa xung quanh hóa đơn dài/thẳng (axis-aligned bounding box).
+
+    - Chỉ cắt bỏ khoảng nền bàn thừa hai bên/trên-dưới khi tiết kiệm >= 14% chiều rộng hoặc chiều cao.
+    - Luôn chừa lề an toàn (+4% ngang, +3% dọc) và KHÔNG cắt mép trên/dưới nếu giấy nằm gần biên ảnh,
+      tuyệt đối bảo toàn 100% tên cửa hàng và dòng Tổng thanh toán.
+    - Trả về `(cropped_img, M_affine_2x3)` hoặc `(img, None)` nếu không cần cắt.
+    """
+    if not CV2_AVAILABLE or img is None or img.size == 0:
+        return img, None
+    h, w = img.shape[:2]
+    if min(h, w) < 160:
+        return img, None
+
+    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) if len(img.shape) == 3 else img
+    blurred = cv2.GaussianBlur(gray, (5, 5), 0)
+    otsu_val, thresh = cv2.threshold(blurred, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+    if otsu_val < 25:
+        return img, None
+
+    kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (19, 19))
+    closed = cv2.morphologyEx(thresh, cv2.MORPH_CLOSE, kernel)
+    contours, _ = cv2.findContours(closed, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    if not contours:
+        return img, None
+
+    img_area = float(w * h)
+    # Gộp tất cả các mảng giấy sáng chính (>= 5% diện tích ảnh) để không cắt đứt hóa đơn dài bị gấp nếp
+    major_boxes = []
+    total_paper_area = 0.0
+    for cnt in sorted(contours, key=cv2.contourArea, reverse=True)[:5]:
+        c_area = float(cv2.contourArea(cnt))
+        if c_area >= 0.05 * img_area:
+            rx, ry, rw, rh = cv2.boundingRect(cnt)
+            # Bỏ qua mảng lóa sáng nhỏ nằm hoàn toàn sát góc không chạm vùng trung tâm
+            cx, cy = rx + rw * 0.5, ry + rh * 0.5
+            if c_area < 0.15 * img_area and (cx < 0.15 * w or cx > 0.85 * w) and (cy < 0.15 * h or cy > 0.85 * h):
+                continue
+            major_boxes.append((rx, ry, rx + rw, ry + rh))
+            total_paper_area += c_area
+
+    if not major_boxes or total_paper_area < 0.18 * img_area or total_paper_area > 0.88 * img_area:
+        return img, None
+
+    x0 = min(b[0] for b in major_boxes)
+    y0 = min(b[1] for b in major_boxes)
+    x1 = max(b[2] for b in major_boxes)
+    y1 = max(b[3] for b in major_boxes)
+
+    bw = x1 - x0
+    bh = y1 - y0
+    if bw < 80 or bh < 100 or (bw * bh) < 0.25 * img_area:
+        return img, None
+
+    # Mở rộng lề an toàn để không bao giờ cắt chữ sát biên
+    pad_x = max(14, int(round(bw * pad_x_ratio)))
+    pad_y = max(16, int(round(bh * pad_y_ratio)))
+    cx0 = max(0, x0 - pad_x)
+    cx1 = min(w, x1 + pad_x)
+    cy0 = 0 if y0 < int(0.08 * h) else max(0, y0 - pad_y)
+    cy1 = h if y1 > int(0.92 * h) else min(h, y1 + pad_y)
+
+    new_w = cx1 - cx0
+    new_h = cy1 - cy0
+    # Chỉ cắt nếu thực sự loại bỏ được >= 14% nền thừa theo bề ngang hoặc bề dọc
+    if new_w > int(0.86 * w) and new_h > int(0.86 * h):
+        return img, None
+
+    cropped = img[cy0:cy1, cx0:cx1].copy()
+    M = np.array([[1.0, 0.0, -float(cx0)], [0.0, 1.0, -float(cy0)]], dtype=np.float64)
+    return cropped, M
 
 
 def estimate_and_dewarp_vertical(
@@ -589,7 +726,7 @@ class WildReceiptEnhancer:
                 applied.append("orientation_90cw")
                 meta["orientation_rotated_deg"] = 90
 
-        # 2. Chỉnh phối cảnh 4 điểm (Homography)
+        # 2. Chỉnh phối cảnh 4 điểm (Homography) hoặc cắt sát nền thừa an toàn cho hóa đơn dài/thẳng
         if self.options.enable_perspective:
             cur_h, cur_w = img.shape[:2]
             warped, H = apply_perspective_correction(img)
@@ -599,6 +736,14 @@ class WildReceiptEnhancer:
                 img = warped
                 applied.append(f"perspective_{nw}x{nh}")
                 meta["perspective_applied"] = True
+            else:
+                cropped, M_crop = smart_margin_crop(img)
+                if M_crop is not None:
+                    nh, nw = cropped.shape[:2]
+                    mapper.add_affine(M_crop, src_size=(cur_w, cur_h), dst_size=(nw, nh))
+                    img = cropped
+                    applied.append(f"smart_crop_{nw}x{nh}")
+                    meta["smart_crop_applied"] = True
 
         # 3. Làm phẳng trang cong (Basic Polynomial Dewarping)
         if self.options.enable_dewarp:

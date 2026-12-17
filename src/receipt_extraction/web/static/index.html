@@ -292,7 +292,7 @@
 
                 <!-- Preprocessing & HITL Toggles -->
                 <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 text-xs text-slate-700">
-                    <label class="flex items-center gap-1.5 cursor-pointer select-none" title="Xoay 90°, chỉnh phối cảnh 4 góc, làm phẳng cong & khử bóng đổ">
+                    <label class="flex items-center gap-1.5 cursor-pointer select-none" title="Xoay 90°, chỉnh phối cảnh 4 góc, cắt sát nền thừa, làm phẳng cong & khử bóng đổ">
                         <input type="checkbox" id="toggle-wild-prep" class="rounded border-slate-300 text-primary-600 focus:ring-primary-600">
                         <span>Tiền xử lý ảnh thực địa</span>
                     </label>
@@ -300,16 +300,6 @@
                         <input type="checkbox" id="toggle-trace-images" checked class="rounded border-slate-300 text-primary-600 focus:ring-primary-600">
                         <span>Kèm ảnh vùng lỗi (HITL)</span>
                     </label>
-                </div>
-
-                <!-- Sample Selector -->
-                <div class="flex items-center gap-2 pt-1">
-                    <select id="select-sample" class="flex-1 bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs text-slate-700 focus:outline-none focus:border-primary-600">
-                        <option value="">-- Chọn hóa đơn kiểm thử có sẵn --</option>
-                    </select>
-                    <button id="btn-load-sample" class="px-3 py-1.5 bg-primary-600 hover:bg-primary-700 text-white rounded-lg text-xs font-medium transition shrink-0">
-                        Nạp mẫu
-                    </button>
                 </div>
             </div>
 
@@ -507,6 +497,24 @@
                 <div id="pipeline-trace-container" class="space-y-1.5 text-xs">
                     <div class="p-2.5 rounded-lg bg-slate-50 border border-slate-100 text-slate-500">
                         Chưa có nhật ký thực thi.
+                    </div>
+                </div>
+            </div>
+
+            <!-- Recent Scan History Panel (Tối đa 10 hóa đơn gần đây - xem lại tức thì không cần quét lại) -->
+            <div class="bg-white border border-slate-200 rounded-xl p-4">
+                <div class="flex items-center justify-between mb-2.5">
+                    <div class="flex items-center gap-2">
+                        <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-500">Lịch sử hóa đơn gần đây</h2>
+                        <span id="history-count-badge" class="text-[11px] font-mono px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">0 / 10</span>
+                    </div>
+                    <button id="btn-clear-history" type="button" class="text-[11px] text-slate-500 hover:text-rose-600 transition font-medium">
+                        Xóa lịch sử
+                    </button>
+                </div>
+                <div id="recent-history-list" class="space-y-1.5 max-h-56 overflow-y-auto custom-scroll text-xs">
+                    <div class="p-2.5 rounded-lg bg-slate-50 border border-slate-100 text-slate-500">
+                        Chưa có hóa đơn nào được quét gần đây. Nhấn vào hóa đơn trong lịch sử để xem lại nhanh không cần quét lại.
                     </div>
                 </div>
             </div>
@@ -726,25 +734,37 @@
                     if (ollamaWrap && llmInfo.message) {
                         ollamaWrap.title = llmInfo.message;
                     }
+                    if (!llmInfo.connected) {
+                        showToast("⚠️ Ollama chưa chạy — VLM/LLM sẽ rơi về Tesseract + Regex. Hãy mở ứng dụng Ollama rồi tải lại trang!", "error");
+                    }
                     // Tự động nạp danh sách model thực tế đang có trên Ollama vào dropdown select-llm-model
                     const llmSel = document.getElementById("select-llm-model");
                     const availModels = Array.isArray(llmInfo.models_available) ? llmInfo.models_available : [];
                     if (llmSel && availModels.length > 0) {
-                        const prevVal = llmSel.value;
                         llmSel.innerHTML = "";
                         availModels.forEach(m => {
                             const opt = document.createElement("option");
                             opt.value = m;
                             opt.innerText = m;
-                            if (m === llmInfo.model || m === prevVal) opt.selected = true;
+                            if (m === llmInfo.model) opt.selected = true;
                             llmSel.appendChild(opt);
                         });
                     }
                 }
-                const resSamples = await fetch("/api/samples");
+                await loadSampleOptions("synthetic_10");
+            } catch (err) {
+                console.error("Lỗi khởi tạo:", err);
+            }
+        }
+
+        async function loadSampleOptions(datasetName = "synthetic_10") {
+            const sel = document.getElementById("select-sample");
+            if (!sel) return;
+            sel.innerHTML = '<option value="">-- Chọn hóa đơn kiểm thử có sẵn --</option>';
+            try {
+                const resSamples = await fetch(`/api/samples?dataset=${encodeURIComponent(datasetName)}&limit=100`);
                 if (resSamples.ok) {
                     const samples = await resSamples.json();
-                    const sel = document.getElementById("select-sample");
                     samples.forEach(s => {
                         const opt = document.createElement("option");
                         opt.value = s.filename;
@@ -753,7 +773,7 @@
                     });
                 }
             } catch (err) {
-                console.error("Lỗi khởi tạo:", err);
+                console.error("Lỗi tải danh sách mẫu:", err);
             }
         }
 
@@ -789,6 +809,7 @@
                 }
                 const data = await resp.json();
                 renderExtractionResults(data);
+                saveScanToHistory(data, filename, cleanImageSrc);
                 showToast("Trích xuất thông tin thành công.", "success");
             } catch (err) {
                 showToast(err.message, "error");
@@ -1050,16 +1071,39 @@
         }
         applyTheme(localStorage.getItem("vietreceipt_theme") || "light");
 
-        ["select-extractor-mode", "select-pipeline-mode", "toggle-wild-prep"].forEach((id) => {
+        const pipeSelEl = document.getElementById("select-pipeline-mode");
+        if (pipeSelEl) {
+            pipeSelEl.addEventListener("change", () => {
+                const pMode = pipeSelEl.value;
+                const ocrSel = document.getElementById("select-ocr-engine");
+                const wildPrep = document.getElementById("toggle-wild-prep");
+                if ((pMode === "vlm" || pMode === "agentic_vlm") && ocrSel) {
+                    if (["tesseract", "paddleocr", "vietocr"].includes(ocrSel.value)) {
+                        ocrSel.value = "qwen2.5vl:3b";
+                        const curLbl = document.getElementById("cur-ocr-label");
+                        if (curLbl) curLbl.innerText = "Qwen2.5-VL (3B)";
+                    }
+                    if (pMode === "agentic_vlm" && wildPrep) {
+                        wildPrep.checked = true;
+                    }
+                }
+                if (currentUploadedBlob) runExtraction(currentUploadedBlob, currentUploadedName);
+            });
+        }
+
+        ["select-extractor-mode", "toggle-wild-prep"].forEach((id) => {
             const el = document.getElementById(id);
             if (el) el.addEventListener("change", () => {
                 if (currentUploadedBlob) runExtraction(currentUploadedBlob, currentUploadedName);
             });
         });
 
-        document.getElementById("file-input").addEventListener("change", (e) => {
-            const file = e.target.files[0];
+        function handleLocalImageFile(file) {
             if (!file) return;
+            if (file.type && !file.type.startsWith("image/")) {
+                showToast("Vui lòng chọn tệp hình ảnh hợp lệ (JPG, PNG, WEBP).", "error");
+                return;
+            }
             currentUploadedBlob = file;
             currentUploadedName = file.name;
             const reader = new FileReader();
@@ -1068,13 +1112,50 @@
                 runExtraction(file, file.name);
             };
             reader.readAsDataURL(file);
+        }
+
+        const fileInputEl = document.getElementById("file-input");
+        fileInputEl.addEventListener("change", (e) => {
+            const file = e.target.files[0];
+            handleLocalImageFile(file);
+            e.target.value = "";
         });
 
-        document.getElementById("btn-load-sample").addEventListener("click", async () => {
-            const fn = document.getElementById("select-sample").value;
-            if (!fn) { showToast("Vui lòng chọn một hóa đơn mẫu.", "info"); return; }
+        const btnChooseLocal = document.getElementById("btn-choose-local");
+        if (btnChooseLocal) {
+            btnChooseLocal.addEventListener("click", () => fileInputEl.click());
+        }
+
+        const dropzoneEl = document.getElementById("dropzone-area");
+        if (dropzoneEl) {
+            ["dragenter", "dragover"].forEach((evt) => {
+                dropzoneEl.addEventListener(evt, (e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    dropzoneEl.classList.add("border-primary-600", "bg-primary-50/30");
+                });
+            });
+            ["dragleave", "drop"].forEach((evt) => {
+                dropzoneEl.addEventListener(evt, (e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    dropzoneEl.classList.remove("border-primary-600", "bg-primary-50/30");
+                });
+            });
+            dropzoneEl.addEventListener("drop", (e) => {
+                const files = e.dataTransfer && e.dataTransfer.files;
+                if (files && files.length > 0) handleLocalImageFile(files[0]);
+            });
+        }
+
+        const datasetSelEl = document.getElementById("select-dataset");
+        if (datasetSelEl) {
+            datasetSelEl.addEventListener("change", () => loadSampleOptions(datasetSelEl.value));
+        }
+
+        async function fetchAndRunSample(fn, datasetName) {
             try {
-                const resp = await fetch(`/api/samples/${fn}`);
+                const resp = await fetch(`/api/samples/${encodeURIComponent(fn)}?dataset=${encodeURIComponent(datasetName)}`);
                 if (!resp.ok) throw new Error("Không thể tải ảnh mẫu");
                 const blob = await resp.blob();
                 currentUploadedBlob = blob;
@@ -1084,7 +1165,192 @@
             } catch (err) {
                 showToast(err.message, "error");
             }
-        });
+        }
+
+        // ======================================================================
+        // LỊCH SỬ HÓA ĐƠN GẦN ĐÂY (Lưu tối đa 10 hóa đơn vào localStorage)
+        // ======================================================================
+        const HISTORY_STORAGE_KEY = "vietreceipt_scan_history_v1";
+        const MAX_HISTORY_ITEMS = 10;
+
+        function loadScanHistory() {
+            try {
+                const raw = localStorage.getItem(HISTORY_STORAGE_KEY);
+                const parsed = raw ? JSON.parse(raw) : [];
+                return Array.isArray(parsed) ? parsed : [];
+            } catch (e) {
+                return [];
+            }
+        }
+
+        function createCompactThumbnail(srcDataUrl, maxSide = 220) {
+            return new Promise((resolve) => {
+                if (!srcDataUrl) { resolve(""); return; }
+                const im = new Image();
+                im.onload = () => {
+                    try {
+                        const scale = Math.min(1, maxSide / Math.max(im.width || 1, im.height || 1));
+                        const cw = Math.max(24, Math.round((im.width || 100) * scale));
+                        const ch = Math.max(24, Math.round((im.height || 100) * scale));
+                        const canvas = document.createElement("canvas");
+                        canvas.width = cw;
+                        canvas.height = ch;
+                        const ctx = canvas.getContext("2d");
+                        ctx.drawImage(im, 0, 0, cw, ch);
+                        resolve(canvas.toDataURL("image/jpeg", 0.72));
+                    } catch (err) {
+                        resolve("");
+                    }
+                };
+                im.onerror = () => resolve("");
+                im.src = srcDataUrl;
+            });
+        }
+
+        async function saveScanToHistory(apiData, filename, previewSrc) {
+            if (!apiData || !apiData.receipt_data) return;
+            const thumb = await createCompactThumbnail(previewSrc || apiData.image_boxed_base64 || "", 260);
+            const rd = apiData.receipt_data || {};
+            const nowStr = new Date().toLocaleString("vi-VN", {
+                hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit"
+            });
+            // Lưu bản gọn (không lưu ảnh base64 gốc quá nặng) để localStorage luôn bền bỉ với 10 hóa đơn
+            const snapshot = {
+                id: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+                scanned_at: nowStr,
+                filename: filename || "receipt.jpg",
+                thumbnail: thumb,
+                payload: {
+                    success: apiData.success,
+                    receipt_data: rd,
+                    classification: apiData.classification || null,
+                    is_valid: !!apiData.is_valid,
+                    needs_human_review: !!apiData.needs_human_review,
+                    validation_issues: apiData.validation_issues || [],
+                    metadata: apiData.metadata || {},
+                    actual_engine_used: apiData.actual_engine_used || "",
+                    agentic_trace: [],
+                    ocr_lines: apiData.ocr_lines || [],
+                    image_boxed_base64: thumb,
+                    image_width: apiData.image_width || 0,
+                    image_height: apiData.image_height || 0,
+                    blur_score: apiData.blur_score || 0,
+                    pipeline_trace: apiData.pipeline_trace || [],
+                }
+            };
+            let list = loadScanHistory();
+            list.unshift(snapshot);
+            if (list.length > MAX_HISTORY_ITEMS) list = list.slice(0, MAX_HISTORY_ITEMS);
+            try {
+                localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(list));
+            } catch (quotaErr) {
+                // Nếu đầy localStorage, cắt bớt còn 6 mục gần nhất
+                try {
+                    localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(list.slice(0, 6)));
+                } catch (_) {}
+            }
+            renderScanHistoryList();
+        }
+
+        function renderScanHistoryList() {
+            const container = document.getElementById("recent-history-list");
+            const badge = document.getElementById("history-count-badge");
+            if (!container) return;
+            const list = loadScanHistory();
+            if (badge) badge.innerText = `${list.length} / ${MAX_HISTORY_ITEMS}`;
+
+            if (!list.length) {
+                container.innerHTML = `
+                    <div class="p-2.5 rounded-lg bg-slate-50 border border-slate-100 text-slate-500">
+                        Chưa có hóa đơn nào được quét gần đây. Nhấn vào hóa đơn trong lịch sử để xem lại nhanh không cần quét lại.
+                    </div>`;
+                return;
+            }
+
+            container.innerHTML = list.map((item, idx) => {
+                const rd = (item.payload && item.payload.receipt_data) || {};
+                const seller = rd.seller_name || item.filename || "Hóa đơn bán lẻ";
+                const itemCount = Array.isArray(rd.items) ? rd.items.length : 0;
+                const totalStr = formatVND(rd.total_cost);
+                const isOk = item.payload && item.payload.is_valid && !item.payload.needs_human_review;
+                const statusPill = isOk
+                    ? `<span class="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-medium">Hợp lệ</span>`
+                    : `<span class="px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200 text-[10px] font-medium">Cần duyệt</span>`;
+                const thumbHtml = item.thumbnail
+                    ? `<img src="${item.thumbnail}" alt="Thumb" class="w-9 h-11 object-cover rounded border border-slate-200 shrink-0 bg-white">`
+                    : `<div class="w-9 h-11 rounded border border-slate-200 bg-slate-100 flex items-center justify-center text-slate-400 text-[10px] shrink-0">IMG</div>`;
+                const dateMeta = rd.timestamp ? ` &bull; ${rd.timestamp}` : "";
+                return `
+                    <div class="history-entry p-2 rounded-lg bg-slate-50 hover:bg-blue-50/60 border border-slate-200/80 hover:border-primary-600/40 flex items-center justify-between gap-2.5 cursor-pointer transition" data-history-idx="${idx}" title="Nhấn để mở lại kết quả hóa đơn này">
+                        <div class="flex items-center gap-2.5 min-w-0">
+                            ${thumbHtml}
+                            <div class="min-w-0">
+                                <div class="flex items-center gap-1.5">
+                                    <span class="font-semibold text-slate-800 truncate">${seller}</span>
+                                    ${statusPill}
+                                </div>
+                                <div class="text-[11px] text-slate-500 truncate mt-0.5">
+                                    ${item.scanned_at} &bull; ${itemCount} món${dateMeta}
+                                </div>
+                            </div>
+                        </div>
+                        <div class="text-right shrink-0">
+                            <div class="font-bold text-primary-700 num-clean">${totalStr}</div>
+                            <div class="text-[10px] text-slate-400 truncate max-w-[110px]">${item.filename}</div>
+                        </div>
+                    </div>`;
+            }).join("");
+
+            container.querySelectorAll(".history-entry").forEach((el) => {
+                el.addEventListener("click", () => {
+                    const idx = parseInt(el.getAttribute("data-history-idx"), 10);
+                    const curList = loadScanHistory();
+                    const picked = curList[idx];
+                    if (picked && picked.payload) {
+                        cleanImageSrc = picked.thumbnail || "";
+                        currentUploadedBlob = null;
+                        currentUploadedName = picked.filename || "history.jpg";
+                        renderExtractionResults(picked.payload);
+                        showToast(`Đã mở lại hóa đơn: ${(picked.payload.receipt_data && picked.payload.receipt_data.seller_name) || picked.filename}`, "info");
+                    }
+                });
+            });
+        }
+
+        const btnClearHistory = document.getElementById("btn-clear-history");
+        if (btnClearHistory) {
+            btnClearHistory.addEventListener("click", () => {
+                localStorage.removeItem(HISTORY_STORAGE_KEY);
+                renderScanHistoryList();
+                showToast("Đã xóa lịch sử hóa đơn gần đây.", "info");
+            });
+        }
+        renderScanHistoryList();
+
+        const btnLoadSampleEl = document.getElementById("btn-load-sample");
+        if (btnLoadSampleEl) {
+            btnLoadSampleEl.addEventListener("click", async () => {
+                const fn = document.getElementById("select-sample")?.value;
+                const ds = datasetSelEl ? datasetSelEl.value : "synthetic_10";
+                if (!fn) { showToast("Vui lòng chọn một hóa đơn mẫu.", "info"); return; }
+                await fetchAndRunSample(fn, ds);
+            });
+        }
+
+        const btnRandSample = document.getElementById("btn-random-sample");
+        if (btnRandSample) {
+            btnRandSample.addEventListener("click", async () => {
+                const sel = document.getElementById("select-sample");
+                const ds = datasetSelEl ? datasetSelEl.value : "synthetic_10";
+                if (!sel || sel.options.length <= 1) {
+                    showToast("Kho ảnh đang chọn chưa có tệp.", "info");
+                    return;
+                }
+                const randIdx = 1 + Math.floor(Math.random() * (sel.options.length - 1));
+                sel.selectedIndex = randIdx;
+                await fetchAndRunSample(sel.value, ds);
+            });
+        }
 
         document.getElementById("btn-export-excel").addEventListener("click", async () => {
             if (!currentExtractedData) { showToast("Chưa có dữ liệu để xuất Excel.", "info"); return; }
