@@ -10,8 +10,11 @@ Triển khai các nguyên lý từ kỹ năng ECC cost-aware-llm-pipeline và re
 
 from __future__ import annotations
 
+import logging
 import re
 from typing import Any, Dict, Optional, Tuple
+
+logger = logging.getLogger(__name__)
 
 from receipt_extraction.extraction.base import BaseExtractor
 from receipt_extraction.extraction.llm_extractor import LLMExtractor, LLMNotConfiguredError
@@ -99,22 +102,28 @@ class HybridNestedExtractor(BaseExtractor):
         self,
         regex_extractor: Optional[RegexBaselineExtractor] = None,
         llm_extractor: Optional[LLMExtractor] = None,
+        allow_fallback: bool = False,
     ):
         super().__init__(name="hybrid_nested_extractor")
         self.regex_extractor = regex_extractor or RegexBaselineExtractor()
-        self.llm_extractor = llm_extractor or LLMExtractor()
+        self.llm_extractor = llm_extractor or LLMExtractor(allow_fallback=allow_fallback)
+        self.allow_fallback = allow_fallback
 
         self.last_adaptation_mode: str = "hybrid_fast_regex"
         self.last_input_tokens: int = 0
         self.last_output_tokens: int = 0
         self.last_retry_count: int = 0
         self.last_needs_human_review: bool = False
+        self.last_fallback_used: bool = False
+        self.last_fallback_reason: Optional[str] = None
 
         self.fast_path_count: int = 0
         self.escalated_path_count: int = 0
 
     def extract(self, ocr_result: OCRResult) -> Tuple[ReceiptData, Dict[str, bool]]:
         """Định tuyến linh hoạt giữa Regex Baseline và LLM dựa trên kiểm định chất lượng và Unextracted Evidence Scan."""
+        self.last_fallback_used = False
+        self.last_fallback_reason = None
         raw_ocr = ocr_result.raw_text or ""
 
         # Bước 1: Fast Path (Tần số cực nhanh, chi phí 0 token)
@@ -137,8 +146,15 @@ class HybridNestedExtractor(BaseExtractor):
             (it.item_name or "").startswith("Article ") for it in regex_data.items
         )
 
-        # Bước 2: Điều kiện giữ lại Fast Path (Nghiêm ngặt: Không có lỗi toán học VÀ không bỏ sót trường nào trên OCR, hoặc là biểu mẫu Purchase Note 10 cột đặc thù đã bóc tách đủ bảng)
-        if (is_valid and not has_warning_or_error and has_core_fields) or (is_erp_purchase_note and has_core_fields):
+        # Bước 2: Nếu đầu vào đến từ Small VLM (đã đọc dạng bảng/nhiều cột), dùng LLM làm bộ bóc chính (không dừng ở Regex Fast Path)
+        is_vlm_ocr = (
+            (ocr_result.engine_name or "").lower().startswith("small_vlm")
+            or (ocr_result.actual_engine_used or "").lower().startswith("small_vlm")
+        )
+        if not is_vlm_ocr and (
+            (is_valid and not has_warning_or_error and has_core_fields)
+            or (is_erp_purchase_note and has_core_fields)
+        ):
             regex_data = sanitize_and_ground_receipt_data(regex_data, raw_ocr_text=raw_ocr, recover_math=True)
             self.last_adaptation_mode = "hybrid_fast_regex"
             self.last_input_tokens = 0
@@ -205,13 +221,27 @@ class HybridNestedExtractor(BaseExtractor):
             self.last_output_tokens = self.llm_extractor.last_output_tokens
             self.last_retry_count = self.llm_extractor.last_retry_count
             self.last_needs_human_review = self.llm_extractor.last_needs_human_review
+            self.last_fallback_used = bool(getattr(self.llm_extractor, "last_fallback_used", False))
+            self.last_fallback_reason = getattr(self.llm_extractor, "last_fallback_reason", None)
             return llm_data, llm_evidence
-        except Exception:
+        except Exception as exc:
+            if not self.allow_fallback:
+                logger.warning(
+                    "HybridNestedExtractor không thể leo thang sang LLM (allow_fallback=False): %s",
+                    exc,
+                )
+                raise
+            logger.warning(
+                "HybridNestedExtractor fallback về Regex B1 do lỗi LLM (allow_fallback=True): %s",
+                exc,
+            )
             regex_data = sanitize_and_ground_receipt_data(regex_data, raw_ocr_text=raw_ocr, recover_math=True)
             self.last_adaptation_mode = "hybrid_fallback_regex"
             self.last_input_tokens = 0
             self.last_output_tokens = 0
             self.last_retry_count = 0
+            self.last_fallback_used = True
+            self.last_fallback_reason = f"Hybrid LLM lỗi ({exc}), đã fallback về Regex B1 theo cờ allow_fallback=True."
             issues_after, is_valid_after = validate_receipt_data(regex_data, raw_ocr_text=raw_ocr)
             unextracted_after = check_unextracted_evidence(regex_data, raw_ocr)
             actionable = any(

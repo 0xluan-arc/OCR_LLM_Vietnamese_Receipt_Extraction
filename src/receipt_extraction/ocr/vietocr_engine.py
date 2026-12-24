@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import copy
 import io
+import logging
 import os
 import re
 import sys
@@ -22,6 +23,8 @@ import time
 import types
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
+
+logger = logging.getLogger(__name__)
 
 import cv2
 import numpy as np
@@ -408,16 +411,14 @@ def _resolve_local_vietocr_weights(model_name: str) -> Optional[Path]:
 
 
 def _warn_tesseract_fallback(engine_name: str, reason: str) -> None:
-    """In cảnh báo đỏ rõ ràng ra stderr khi VietOCR/PaddleOCR buộc phải fallback về Tesseract (cấm fallback âm thầm)."""
-    red = "\033[91m"
-    bold = "\033[1m"
-    reset = "\033[0m"
-    msg = (
-        f"{red}{bold}[CẢNH BÁO NGHIÊM TRỌNG - OCR FALLBACK]{reset} "
-        f"{red}Engine '{engine_name}' KHÔNG thể chạy mô hình gốc ({reason}) "
-        f"-> Đang FALLBACK về Tesseract OCR! Kết quả CER/WER sẽ bị suy giảm và KHÔNG đại diện cho {engine_name}.{reset}"
+    """Ghi cảnh báo nghiêm trọng ra logger khi VietOCR/PaddleOCR buộc phải fallback về Tesseract."""
+    logger.warning(
+        "[OCR FALLBACK] Engine '%s' KHÔNG thể chạy mô hình gốc (%s) -> "
+        "Đang FALLBACK về Tesseract OCR! Kết quả CER/WER sẽ không đại diện cho %s.",
+        engine_name,
+        reason,
+        engine_name,
     )
-    print(msg, file=sys.stderr, flush=True)
 
 
 class VietOCREngine(BaseOCREngine):
@@ -435,12 +436,16 @@ class VietOCREngine(BaseOCREngine):
         device: str = "cpu",
         custom_detector: Optional[Callable[[Image.Image], List[OCRBoundingBox]]] = None,
         custom_recognizer: Optional[Callable[[Image.Image], Tuple[str, float]]] = None,
+        allow_fallback: bool = False,
     ):
         super().__init__(name="vietocr")
         self.model_name = model_name if model_name in _BUILTIN_VIETOCR_CONFIGS else "vgg_seq2seq"
         self.device = device
         self.custom_detector = custom_detector
         self.custom_recognizer = custom_recognizer
+        self.allow_fallback = allow_fallback
+        self.last_fallback_used: bool = False
+        self.last_fallback_reason: Optional[str] = None
         self._predictor: Any = None
         self._predictor_failed: bool = False
 
@@ -491,8 +496,8 @@ class VietOCREngine(BaseOCREngine):
             os.environ["TORCH_HOME"] = str(weights_dir)
             try:
                 weights_dir.mkdir(parents=True, exist_ok=True)
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.warning("Không tạo được thư mục TORCH_HOME '%s': %s", weights_dir, exc)
 
             device = self.device
             if device == "cuda" and not torch.cuda.is_available():
@@ -649,6 +654,7 @@ class VietOCREngine(BaseOCREngine):
         elapsed = time.perf_counter() - t0
         return OCRResult(
             engine_name=self.name,
+            actual_engine_used="tesseract",
             lines=ocr_lines,
             raw_text=raw_text,
             processing_time_sec=round(elapsed, 4),
@@ -656,8 +662,12 @@ class VietOCREngine(BaseOCREngine):
 
     def recognize(self, image_input: Union[str, Path, bytes, Any]) -> OCRResult:
         """Thực thi nhận dạng văn bản tiếng Việt 2 giai đoạn trên toàn bộ ảnh hóa đơn."""
+        self.last_fallback_used = False
+        self.last_fallback_reason = None
         avail, reason = self.is_available()
         if not avail:
+            if not self.allow_fallback:
+                raise RuntimeError(reason or f"Engine '{self.name}' chưa sẵn sàng.")
             return OCRResult(
                 engine_name=self.name,
                 error_message=reason,
@@ -703,13 +713,22 @@ class VietOCREngine(BaseOCREngine):
                     processing_time_sec=round(elapsed, 4),
                 )
 
-            # Nếu chưa tải trọng số .pth ngoại tuyến, cảnh báo đỏ và dùng quy trình fallback Tesseract 2 giai đoạn
-            _warn_tesseract_fallback(
-                self.name,
-                f"Chưa nạp được trọng số {self.model_name}.pth (fallback sang _recognize_hybrid_two_stage / Tesseract)",
-            )
+            # Nếu chưa tải trọng số .pth ngoại tuyến: cấm fallback ngầm khi allow_fallback=False
+            fb_reason = f"Chưa nạp được trọng số {self.model_name}.pth cho engine '{self.name}'."
+            if not self.allow_fallback:
+                raise RuntimeError(
+                    f"{fb_reason} (allow_fallback=False). "
+                    f"Hãy tải tệp trọng số VietOCR ({self.model_name}.pth), chọn Tesseract/Small VLM, hoặc bật allow_fallback=true."
+                )
+            self.last_fallback_used = True
+            self.last_fallback_reason = fb_reason
+            _warn_tesseract_fallback(self.name, f"{fb_reason} (fallback sang Tesseract theo allow_fallback=True)")
             return self._recognize_hybrid_two_stage(pil_img, t0)
+        except RuntimeError:
+            raise
         except Exception as exc:
+            if not self.allow_fallback:
+                raise RuntimeError(f"Lỗi thực thi {self.name}: {exc}") from exc
             return OCRResult(
                 engine_name=self.name,
                 error_message=f"Lỗi thực thi {self.name}: {exc}",
@@ -733,12 +752,14 @@ class PaddleVietOCREngine(VietOCREngine):
         device: str = "cpu",
         custom_detector: Optional[Callable[[Image.Image], List[OCRBoundingBox]]] = None,
         custom_recognizer: Optional[Callable[[Image.Image], Tuple[str, float]]] = None,
+        allow_fallback: bool = False,
     ):
         super().__init__(
             model_name=model_name,
             device=device,
             custom_detector=custom_detector,
             custom_recognizer=custom_recognizer,
+            allow_fallback=allow_fallback,
         )
         self.name = "paddleocr"
         self._paddle_det: Any = None
@@ -769,28 +790,39 @@ class PaddleVietOCREngine(VietOCREngine):
         return True, None
 
     def _init_paddle_instance(self, for_det_only: bool = False) -> Tuple[Any, bool]:
-        """Khởi tạo PaddleOCR tương thích cả bản v3.x (predict) và v2.x (ocr)."""
+        """Khởi tạo PaddleOCR tương thích cả bản v3.x (predict) và v2.x (ocr), tắt oneDNN trên Windows CPU."""
         import inspect
+
+        os.environ["FLAGS_use_mkldnn"] = "0"
+        os.environ.setdefault("PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK", "True")
         from paddleocr import PaddleOCR
 
         sig_params = set(inspect.signature(PaddleOCR.__init__).parameters.keys())
         is_v3 = "use_textline_orientation" in sig_params or "use_doc_orientation_classify" in sig_params
         if is_v3:
-            inst = PaddleOCR(
-                use_doc_orientation_classify=False,
-                use_doc_unwarping=False,
-                use_textline_orientation=not for_det_only,
-                lang="vi",
-            )
+            kwargs: Dict[str, Any] = {
+                "use_doc_orientation_classify": False,
+                "use_doc_unwarping": False,
+                "use_textline_orientation": not for_det_only,
+                "lang": "vi",
+                "enable_mkldnn": False,
+            }
+            try:
+                inst = PaddleOCR(**kwargs)
+            except TypeError:
+                kwargs.pop("enable_mkldnn", None)
+                inst = PaddleOCR(**kwargs)
             return inst, True
 
-        inst = PaddleOCR(
-            use_angle_cls=True,
-            lang="vi",
-            det=True,
-            rec=not for_det_only,
-            show_log=False,
-        )
+        kwargs_v2: Dict[str, Any] = {
+            "use_angle_cls": True,
+            "lang": "vi",
+            "det": True,
+            "rec": not for_det_only,
+            "show_log": False,
+            "enable_mkldnn": False,
+        }
+        inst = PaddleOCR(**kwargs_v2)
         return inst, False
 
     def _detect_lines(self, pil_img: Image.Image) -> List[OCRBoundingBox]:
@@ -854,8 +886,8 @@ class PaddleVietOCREngine(VietOCREngine):
 
                 if raw_boxes:
                     return merge_horizontal_boxes_into_lines(raw_boxes, w_img=w_img, h_img=h_img)
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.warning("PaddleOCR text detector gặp lỗi, chuyển sang detector dòng mặc định: %s", exc)
 
         # Fallback: Kết hợp hộp bao dòng từ Tesseract và OpenCV Morphological Line Detector
         base_boxes = super()._detect_lines(pil_img)
@@ -863,11 +895,16 @@ class PaddleVietOCREngine(VietOCREngine):
 
     def recognize(self, image_input: Union[str, Path, bytes, Any]) -> OCRResult:
         """Nhận dạng hóa đơn bằng PaddleOCR (DBNet) + VietOCR (hoặc bộ nhận dạng PaddleOCR vi khi chưa tải file .pth)."""
+        self.last_fallback_used = False
+        self.last_fallback_reason = None
         avail, reason = self.is_available()
         if not avail:
+            if not self.allow_fallback:
+                raise RuntimeError(reason or f"Engine '{self.name}' chưa sẵn sàng.")
             return OCRResult(engine_name=self.name, error_message=reason)
 
         t0 = time.perf_counter()
+        paddle_err: Optional[str] = None
         try:
             pil_img = load_pil_image(image_input)
             w_img, h_img = pil_img.size
@@ -999,14 +1036,28 @@ class PaddleVietOCREngine(VietOCREngine):
                             processing_time_sec=round(elapsed, 4),
                         )
                 except Exception as exc:
-                    _warn_tesseract_fallback(self.name, f"PaddleOCR gặp lỗi thực thi ({exc})")
+                    paddle_err = str(exc)
+                    logger.warning("PaddleOCR gặp lỗi thực thi trên ảnh đầu vào: %s", exc)
 
-            _warn_tesseract_fallback(
-                self.name,
-                "Thiếu cả trọng số VietOCR (.pth) lẫn PaddleOCR khả dụng (fallback sang Tesseract 2 giai đoạn)",
+            fb_reason = (
+                f"PaddleOCR gặp lỗi thực thi ({paddle_err}) và không có trọng số VietOCR cục bộ."
+                if paddle_err
+                else f"Thiếu cả trọng số VietOCR ({self.model_name}.pth) lẫn PaddleOCR khả dụng."
             )
+            if not self.allow_fallback:
+                raise RuntimeError(
+                    f"Engine '{self.name}' không khả dụng (allow_fallback=False): {fb_reason} "
+                    f"Hãy chọn Tesseract / Small VLM hoặc bật allow_fallback=true."
+                )
+            self.last_fallback_used = True
+            self.last_fallback_reason = fb_reason
+            _warn_tesseract_fallback(self.name, f"{fb_reason} (fallback sang Tesseract theo allow_fallback=True)")
             return self._recognize_hybrid_two_stage(pil_img, t0)
+        except RuntimeError:
+            raise
         except Exception as exc:
+            if not self.allow_fallback:
+                raise RuntimeError(f"Lỗi thực thi {self.name}: {exc}") from exc
             return OCRResult(
                 engine_name=self.name,
                 error_message=f"Lỗi thực thi {self.name}: {exc}",

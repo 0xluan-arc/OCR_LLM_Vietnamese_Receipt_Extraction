@@ -20,9 +20,12 @@ import base64
 import gc
 import io
 import json
+import logging
 import re
 import time
 import urllib.error
+
+logger = logging.getLogger(__name__)
 import urllib.request
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
@@ -47,10 +50,14 @@ Hãy đọc toàn bộ ảnh hóa đơn theo đúng thứ tự đọc tự nhiê
 }
 Chỉ xuất JSON hợp lệ, không thêm lời giải thích."""
 
-COMPACT_MARKDOWN_OCR_PROMPT = """Đọc CHÍNH XÁC toàn bộ chữ và con số trên ảnh hóa đơn bán lẻ Việt Nam này từ dòng đầu tiên đến dòng cuối cùng (tên cửa hàng, địa chỉ, SĐT, MST, ngày giờ, từng dòng mặt hàng gồm tên/SL/đơn giá/thành tiền, Tạm tính, Giảm giá, VAT và TỔNG CỘNG thanh toán).
-Quy tắc:
-- Giữ nguyên từng dòng rõ ràng, giữ đúng dấu tiếng Việt và đúng chữ số tiền tệ.
-- Chỉ xuất thẳng nội dung văn bản đọc được, KHÔNG giải thích, KHÔNG bọc JSON tọa độ."""
+COMPACT_MARKDOWN_OCR_PROMPT = """Đọc văn bản tiếng Việt trên ảnh hóa đơn từ trên xuống dưới (plain text).
+Quy tắc BẮT BUỘC:
+- Mỗi hàng trên hóa đơn viết đúng 1 dòng, các cột cùng hàng ngăn cách bằng " | ".
+- Giữ nguyên dấu tiếng Việt, tên quán, ngày giờ và chính xác chữ số giá tiền.
+- CẤM kẻ bảng Markdown (|---|), CẤM tự thêm nhãn (Tên hàng:, SL:), CẤM giải thích.
+- Chữ quá mờ không đọc được ghi [?], tuyệt đối không bịa."""
+
+CONCISE_RETRY_OCR_PROMPT = """Chép nguyên văn từng dòng chữ chính trên hóa đơn từ trên xuống dưới, cột cách nhau bằng " | ". Chữ mờ ghi [?], không kẻ bảng, không lặp dòng, không giải thích."""
 
 ZOOM_CROP_OCR_PROMPT = """Chỉ chép lại CHÍNH XÁC từng ký tự và con số THỰC SỰ NHÌN THẤY trong ảnh cắt nhỏ này.
 Quy tắc BẮT BUỘC:
@@ -135,8 +142,9 @@ def _extract_image_bytes_and_size(
             if img is not None:
                 h, w = img.shape[:2]
                 return raw_bytes, int(w), int(h)
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("Không thể đọc kích thước ảnh đầu vào cho SmallVLM (fallback về 1000x1000): %s", exc)
+    logger.warning("Không giải mã được kích thước ảnh thật bằng PIL/OpenCV; dùng kích thước mặc định 1000x1000.")
     return raw_bytes, 1000, 1000
 
 
@@ -394,9 +402,9 @@ class SmallVLMOCREngine(BaseOCREngine):
         self.backend = (backend or config.agentic.vlm_backend or "ollama").lower().strip()
         self.base_url = (base_url or config.agentic.vlm_base_url or "http://localhost:11434").rstrip("/")
         self.api_key = api_key if api_key is not None else config.agentic.vlm_api_key
-        self.allow_fallback = (
-            config.agentic.vlm_allow_fallback if allow_fallback is None else bool(allow_fallback)
-        )
+        self.allow_fallback = False if allow_fallback is None else bool(allow_fallback)
+        self.last_fallback_used: bool = False
+        self.last_fallback_reason: Optional[str] = None
         self.fallback_engine_name = fallback_engine_name
         self._fallback_engine = fallback_engine
         self.coord_space = coord_space
@@ -428,9 +436,18 @@ class SmallVLMOCREngine(BaseOCREngine):
 
         data = json.dumps(payload).encode("utf-8")
         req = urllib.request.Request(url, data=data, headers=req_headers, method="POST")
-        with urllib.request.urlopen(req, timeout=effective_timeout) as resp:
-            body = resp.read().decode("utf-8")
-            return json.loads(body) if body.strip() else {}
+        try:
+            with urllib.request.urlopen(req, timeout=effective_timeout) as resp:
+                body = resp.read().decode("utf-8")
+                return json.loads(body) if body.strip() else {}
+        except urllib.error.HTTPError as exc:
+            err_body = ""
+            try:
+                err_body = exc.read().decode("utf-8", errors="replace").strip()
+            except Exception:
+                err_body = ""
+            detail = f"HTTP {exc.code} {exc.reason}" + (f" — {err_body[:240]}" if err_body else "")
+            raise urllib.error.HTTPError(exc.url, exc.code, detail, exc.hdrs, None) from exc
 
     def is_available(self) -> Tuple[bool, Optional[str]]:
         if self.custom_infer_fn is not None:
@@ -462,53 +479,66 @@ class SmallVLMOCREngine(BaseOCREngine):
 
         return False, f"Backend '{self.backend}' chưa được hỗ trợ."
 
+    def _unload_other_ollama_models(self, include_self: bool = False) -> None:
+        """Giải phóng các model Ollama đang chiếm VRAM (vd: qwen2.5:1.5b-instruct) để tránh CUDA OOM (HTTP 500)."""
+        try:
+            ps_req = urllib.request.Request(f"{self.base_url}/api/ps", headers={"User-Agent": "SmallVLM-OCR/1.0"})
+            with urllib.request.urlopen(ps_req, timeout=2.0) as ps_resp:
+                ps_data = json.loads(ps_resp.read().decode("utf-8"))
+            for running_m in ps_data.get("models", []):
+                r_name = running_m.get("name", "")
+                if r_name and (include_self or self.model_name not in r_name):
+                    self._http_post_json(
+                        f"{self.base_url}/api/generate",
+                        {"model": r_name, "prompt": "", "keep_alive": 0, "stream": False},
+                        timeout=5.0,
+                    )
+        except Exception as exc:
+            logger.warning("Không thể giải phóng model Ollama đang chạy trước khi nạp VLM: %s", exc)
+
     def _infer_via_backend(self, image_bytes: bytes, prompt: str, num_predict: int = 768) -> str:
         if self.custom_infer_fn is not None:
             return self.custom_infer_fn(image_bytes, prompt)
 
-        low_vram = config.agentic.vlm_max_vram_gb <= 4.5
-        effective_max_side = self.max_image_side
-        if low_vram:
-            # Hóa đơn dài (tỷ lệ cao/rộng >= 1.85 sau khi cắt nền thừa) cần giữ cạnh dài tới 960px để chữ không bị bẹp ngang
-            is_tall_receipt = False
-            try:
-                import cv2
-                import numpy as np
-                _arr = np.frombuffer(image_bytes, dtype=np.uint8)
-                _im = cv2.imdecode(_arr, cv2.IMREAD_COLOR)
-                if _im is not None and _im.shape[1] > 0 and (_im.shape[0] / float(_im.shape[1])) >= 1.85:
-                    is_tall_receipt = True
-            except Exception:
-                pass
-            cap_side = 960 if is_tall_receipt else 768
-            if effective_max_side > cap_side:
-                effective_max_side = cap_side
-        vlm_bytes = _resize_image_bytes_for_vlm(image_bytes, max_side=effective_max_side)
+        constrained_vram = config.agentic.vlm_max_vram_gb <= 8.0
+        # Chuẩn Tầng 1 Bản 2: max_side=1024; nếu hóa đơn dài h/w > 2.2 cho max_side=1280 nhưng cạnh ngang <= 640px, JPEG quality=88
+        vlm_bytes = image_bytes
+        try:
+            import cv2
+            import numpy as np
+            _arr = np.frombuffer(image_bytes, dtype=np.uint8)
+            _im = cv2.imdecode(_arr, cv2.IMREAD_COLOR)
+            if _im is not None and _im.shape[1] > 0:
+                _h, _w = _im.shape[:2]
+                _aspect = float(_h) / float(_w)
+                if _aspect > 2.2:
+                    _scale = min(1.0, 1280.0 / float(max(_h, _w)), 640.0 / float(_w))
+                else:
+                    _scale = min(1.0, 1024.0 / float(max(_h, _w)))
+                if _scale < 1.0:
+                    _im = cv2.resize(
+                        _im,
+                        (max(32, int(round(_w * _scale))), max(32, int(round(_h * _scale)))),
+                        interpolation=cv2.INTER_AREA,
+                    )
+                _ok, _buf = cv2.imencode(".jpg", _im, [int(cv2.IMWRITE_JPEG_QUALITY), 88])
+                if _ok:
+                    vlm_bytes = _buf.tobytes()
+        except Exception as exc:
+            logger.warning("Không resize được ảnh chuẩn Tầng 1 cho SmallVLM, dùng ảnh gốc: %s", exc)
+            vlm_bytes = _resize_image_bytes_for_vlm(image_bytes, max_side=1024)
         b64_img = base64.b64encode(vlm_bytes).decode("utf-8")
 
         if self.backend == "ollama":
-            # Giải phóng mọi model LLM text đang chiếm VRAM (vd: qwen2.5:1.5b/3b) trước khi nạp VLM trên GPU 4GB
-            if low_vram:
-                try:
-                    ps_req = urllib.request.Request(f"{self.base_url}/api/ps", headers={"User-Agent": "SmallVLM-OCR/1.0"})
-                    with urllib.request.urlopen(ps_req, timeout=2.0) as ps_resp:
-                        ps_data = json.loads(ps_resp.read().decode("utf-8"))
-                    for running_m in ps_data.get("models", []):
-                        r_name = running_m.get("name", "")
-                        if r_name and self.model_name not in r_name:
-                            self._http_post_json(
-                                f"{self.base_url}/api/generate",
-                                {"model": r_name, "prompt": "", "keep_alive": 0, "stream": False},
-                                timeout=5.0,
-                            )
-                except Exception:
-                    pass
+            # Luôn giải phóng mọi model LLM text đang chiếm VRAM trước khi nạp VLM trên GPU <= 8GB
+            if constrained_vram:
+                self._unload_other_ollama_models(include_self=False)
 
             url = f"{self.base_url}/api/chat"
             payload = {
                 "model": self.model_name,
                 "stream": False,
-                "keep_alive": 0 if low_vram else "15s",
+                "keep_alive": 0,
                 "messages": [
                     {
                         "role": "user",
@@ -517,15 +547,49 @@ class SmallVLMOCREngine(BaseOCREngine):
                     }
                 ],
                 "options": {
-                    "temperature": 0.0,
-                    "num_ctx": 3072,
+                    "temperature": 0.1,
+                    "top_p": 0.9,
+                    "num_ctx": 2048,
                     "num_predict": int(num_predict),
-                    "repeat_penalty": 1.15,
+                    "repeat_penalty": 1.2,
                     "repeat_last_n": 128,
                 },
             }
-            resp = self._http_post_json(url, payload)
-            return str((resp.get("message") or {}).get("content") or resp.get("response") or "")
+            try:
+                resp = self._http_post_json(url, payload)
+                return str((resp.get("message") or {}).get("content") or resp.get("response") or "")
+            except urllib.error.HTTPError as exc:
+                if exc.code == 500:
+                    err_low = str(exc).lower()
+                    if "token repeat limit" in err_low or "repeat limit" in err_low:
+                        logger.warning(
+                            "Ollama báo lặp token ('token repeat limit reached') cho '%s'. "
+                            "Giữ nguyên độ phân giải ảnh và thử lại với temperature=0.35, repeat_penalty=1.35, presence_penalty=0.6: %s",
+                            self.model_name,
+                            exc,
+                        )
+                        payload["messages"][0]["content"] = CONCISE_RETRY_OCR_PROMPT
+                        payload["options"]["temperature"] = 0.35
+                        payload["options"]["repeat_penalty"] = 1.35
+                        payload["options"]["presence_penalty"] = 0.6
+                        payload["options"]["top_p"] = 0.9
+                        resp = self._http_post_json(url, payload)
+                        return str((resp.get("message") or {}).get("content") or resp.get("response") or "")
+                    if any(k in err_low for k in ("oom", "out of memory", "cuda", "memory", "alloc", "vram")):
+                        logger.warning(
+                            "Ollama trả HTTP 500 do thiếu VRAM cho '%s'. Đang xả VRAM và thử lại với ảnh 640px (num_ctx=1536): %s",
+                            self.model_name,
+                            exc,
+                        )
+                        self._unload_other_ollama_models(include_self=True)
+                        gc.collect()
+                        retry_bytes = _resize_image_bytes_for_vlm(image_bytes, max_side=640)
+                        payload["messages"][0]["images"] = [base64.b64encode(retry_bytes).decode("utf-8")]
+                        payload["options"]["num_ctx"] = 1536
+                        payload["keep_alive"] = 0
+                        resp = self._http_post_json(url, payload)
+                        return str((resp.get("message") or {}).get("content") or resp.get("response") or "")
+                raise
 
         if self.backend in ("openai_compatible", "vllm"):
             url = f"{self.base_url}/v1/chat/completions" if not self.base_url.endswith("/v1") else f"{self.base_url}/chat/completions"
@@ -558,8 +622,12 @@ class SmallVLMOCREngine(BaseOCREngine):
     def _run_fallback(self, image_input: Union[str, Path, bytes, Any], reason: str) -> OCRResult:
         if not self.allow_fallback:
             raise VLMBackendUnavailableError(
-                f"SmallVLMOCREngine ('{self.model_name}') không khả dụng và allow_fallback=False. Nguyên nhân: {reason}"
+                f"SmallVLMOCREngine ('{self.model_name}') không khả dụng (allow_fallback=False). "
+                f"Nguyên nhân: {reason}. Hãy kiểm tra Ollama (`ollama serve`) hoặc tải model (`ollama pull {self.model_name}`)."
             )
+
+        self.last_fallback_used = True
+        self.last_fallback_reason = reason
 
         if self._fallback_engine is not None:
             fb_engine = self._fallback_engine
@@ -587,6 +655,8 @@ class SmallVLMOCREngine(BaseOCREngine):
     ) -> OCRResult:
         """Nhận dạng tài liệu bằng Small VLM và chuẩn hóa về OCRResult (markdown_text + pixel bbox/polygon)."""
         t0 = time.time()
+        self.last_fallback_used = False
+        self.last_fallback_reason = None
         try:
             img_bytes, img_w, img_h = _extract_image_bytes_and_size(image_input)
         except Exception as exc:
@@ -604,7 +674,7 @@ class SmallVLMOCREngine(BaseOCREngine):
             if prompt is not None
             else (ZOOM_CROP_OCR_PROMPT if is_zoom_crop else _select_default_prompt_for_model(self.model_name, self.output_mode))
         )
-        num_predict = 256 if is_zoom_crop else 1024
+        num_predict = 256 if is_zoom_crop else 640
 
         try:
             raw_out = self._infer_via_backend(img_bytes, effective_prompt, num_predict=num_predict)
@@ -666,7 +736,7 @@ class SmallVLMOCREngine(BaseOCREngine):
                 torch.cuda.empty_cache()
                 status["cuda_cache_cleared"] = True
                 status["unloaded"] = True
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("Không thể gọi torch.cuda.empty_cache() khi unload VLM: %s", exc)
 
         return status

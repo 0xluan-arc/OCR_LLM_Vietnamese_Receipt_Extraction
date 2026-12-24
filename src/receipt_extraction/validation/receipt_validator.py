@@ -890,20 +890,6 @@ def sanitize_and_ground_receipt_data(
 
         ref_data, _ = RegexBaselineExtractor().extract(OCRResult(engine_name="lss_grounding", raw_text=raw_ocr_text))
 
-        # Sửa lỗi nhiễu ký tự OCR phổ biến trên chuỗi văn bản
-        if data.seller_name:
-            data.seller_name = re.sub(r"^STEU\s+THI\b", "SIEU THI", data.seller_name)
-        if ref_data.seller_name:
-            ref_data.seller_name = re.sub(r"^STEU\s+THI\b", "SIEU THI", ref_data.seller_name)
-        if data.seller_address:
-            data.seller_address = re.sub(r"\bQl\b", "Q1", data.seller_address)
-        if ref_data.seller_address:
-            ref_data.seller_address = re.sub(r"\bQl\b", "Q1", ref_data.seller_address)
-        if data.invoice_number == "BOS":
-            data.invoice_number = "B05"
-        if ref_data.invoice_number == "BOS":
-            ref_data.invoice_number = "B05"
-
         # Trích xuất đối chứng bổ sung cho Hóa đơn GTGT song ngữ Việt - Anh
         for raw_ln in raw_ocr_text.splitlines():
             ln_clean = raw_ln.strip()
@@ -943,10 +929,9 @@ def sanitize_and_ground_receipt_data(
                 if m_ky:
                     data.timestamp = m_ky.group(1).strip()
                 else:
-                    m_dt = re.search(r"(?:Ngày|Ngay)(?:\s*\(Date\))?\s*(\d{1,2}|IS)\s*tháng(?:\s*\(month\))?\s*(\d{1,2})\s*năm(?:\s*\(year\))?\s*(\d{4})", ln_clean, flags=re.IGNORECASE)
+                    m_dt = re.search(r"(?:Ngày|Ngay)(?:\s*\(Date\))?\s*(\d{1,2})\s*tháng(?:\s*\(month\))?\s*(\d{1,2})\s*năm(?:\s*\(year\))?\s*(\d{4})", ln_clean, flags=re.IGNORECASE)
                     if m_dt:
-                        d_raw = "15" if m_dt.group(1).upper() == "IS" else m_dt.group(1)
-                        data.timestamp = f"{int(d_raw):02d}/{int(m_dt.group(2)):02d}/{m_dt.group(3)}"
+                        data.timestamp = f"{int(m_dt.group(1)):02d}/{int(m_dt.group(2)):02d}/{m_dt.group(3)}"
             # Điện thoại trên hóa đơn GTGT
             if data.seller_phone is None:
                 m_ph = re.search(r"(?:Điện\s*thoại|Dien\s*thoai)\s*[:\-]?\s*(0\d[\d\.\s]{7,13}\d)", ln_clean, flags=re.IGNORECASE)
@@ -1150,7 +1135,83 @@ def sanitize_and_ground_receipt_data(
                         ):
                             data.subtotal = sum_items_final
 
+    # ==========================================================================
+    # TẦNG 4: 3 BẤT BIẾN KẾ TOÁN TỔNG QUÁT (KHÔNG HARDCODE TÊN QUÁN)
+    # ==========================================================================
+    # Chặn tổng tiền nhiễu < 500 VNĐ
+    if data.total_cost is not None and data.total_cost < 500:
+        data.total_cost = None
+
+    # Bất biến 1 (Dòng món): tự tính unit_price nếu thiếu; kiểm tra |q*u - t| <= max(100, 1%*t)
+    items_inv1_ok = bool(data.items)
+    for it in data.items:
+        if it.unit_price is None and it.quantity is not None and it.quantity > 0 and it.total_price is not None and it.total_price >= 500:
+            it.unit_price = int(round(float(it.total_price) / float(it.quantity)))
+        if (
+            it.quantity is None
+            or it.quantity <= 0
+            or it.unit_price is None
+            or it.total_price is None
+            or it.total_price < 500
+            or abs(float(it.quantity) * float(it.unit_price) - float(it.total_price)) > max(100.0, 0.01 * float(it.total_price))
+        ):
+            items_inv1_ok = False
+
+    # Bất biến 2 (Tổng đơn): S_calc = sum(item.total_price) - discount + vat
+    disc_inv = data.discount or 0
+    vat_inv = data.vat_amount or 0
+    s_calc = sum((it.total_price or 0) for it in data.items) - disc_inv + vat_inv if data.items else 0
+    if (data.total_cost is None or data.total_cost < 500) and items_inv1_ok and s_calc >= 500:
+        data.total_cost = int(s_calc)
+
+    # Bất biến 3 (Thanh toán): T_pay = cash_received - change_returned
+    if (
+        data.cash_received is not None
+        and data.change_returned is not None
+        and data.cash_received > data.change_returned >= 0
+    ):
+        t_pay = int(data.cash_received - data.change_returned)
+        if t_pay >= 500 and s_calc >= 500 and abs(t_pay - s_calc) <= max(100, int(round(0.01 * s_calc))):
+            if data.total_cost is None or data.total_cost < 500 or abs(data.total_cost - s_calc) > max(100, int(round(0.01 * s_calc))):
+                data.total_cost = t_pay
+
     return data
+
+
+def passes_three_accounting_invariants(data: ReceiptData) -> bool:
+    """Kiểm tra nhanh điều kiện Bỏ qua Zoom-Crop: có seller_name, total_cost >= 500, đạt Bất biến 1 + (2 hoặc 3)."""
+    if not (data.seller_name and data.seller_name.strip()):
+        return False
+    if data.total_cost is None or data.total_cost < 500:
+        return False
+    if not data.items:
+        return False
+
+    for it in data.items:
+        if (
+            it.quantity is None
+            or it.quantity <= 0
+            or it.unit_price is None
+            or it.total_price is None
+            or it.total_price < 500
+        ):
+            return False
+        if abs(float(it.quantity) * float(it.unit_price) - float(it.total_price)) > max(100.0, 0.01 * float(it.total_price)):
+            return False
+
+    s_calc = sum((it.total_price or 0) for it in data.items) - (data.discount or 0) + (data.vat_amount or 0)
+    inv2_ok = abs(s_calc - data.total_cost) <= max(100, int(round(0.01 * data.total_cost)))
+
+    inv3_ok = False
+    if (
+        data.cash_received is not None
+        and data.change_returned is not None
+        and data.cash_received > data.change_returned >= 0
+    ):
+        t_pay = int(data.cash_received - data.change_returned)
+        inv3_ok = abs(t_pay - data.total_cost) <= 100
+
+    return inv2_ok or inv3_ok
 
 
 # ==============================================================================
@@ -1292,13 +1353,13 @@ def _match_suspect_lines_for_issue(
                 img_w, img_h = 0, 0
 
         if img_w > 0 and img_h > 0:
-            if field in ("total_cost", "subtotal", "vat_amount", "discount") or "TOTAL" in code or "MATH" in code:
-                # Fallback vùng 30% phía dưới hóa đơn (khu vực tổng cộng / thanh toán)
-                bboxes.append((0, int(round(img_h * 0.70)), img_w, img_h))
+            if field in ("total_cost", "subtotal", "vat_amount", "discount", "cash_received", "change_returned") or "TOTAL" in code or "MATH" in code:
+                # Fallback vùng 35% phía dưới hóa đơn (khu vực tổng cộng / tiền thối)
+                bboxes.append((0, int(round(img_h * 0.65)), img_w, img_h))
                 used_fallback = True
             elif field in ("seller_name", "seller_address", "seller_phone", "tax_id", "invoice_number"):
-                # Fallback vùng 30% phía trên hóa đơn (khu vực header cửa hàng)
-                bboxes.append((0, 0, img_w, int(round(img_h * 0.30))))
+                # Fallback vùng 25% phía trên hóa đơn (khu vực tên cửa hàng / header)
+                bboxes.append((0, 0, img_w, int(round(img_h * 0.25))))
                 used_fallback = True
             elif field.startswith("items["):
                 # Fallback vùng thân giữa hóa đơn (25% - 80%)

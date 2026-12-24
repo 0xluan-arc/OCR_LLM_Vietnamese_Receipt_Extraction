@@ -59,14 +59,17 @@ def test_classify_vat_invoice_and_purchase_note():
     assert pn_res.business_domain_code == "b2b_procurement"
 
 
-def test_api_extract_returns_classification_field():
+def test_api_extract_returns_classification_field(monkeypatch):
+    from receipt_extraction.ocr.dummy_ocr import DummyOCREngine
+
+    monkeypatch.setattr(api_server, "get_ocr_engine", lambda *a, **kw: DummyOCREngine())
     img = np.full((400, 400, 3), 245, dtype=np.uint8)
     ok, buf = cv2.imencode(".jpg", img)
     assert ok
     upload = UploadFile(filename="test_receipt.jpg", file=io.BytesIO(buf.tobytes()))
     res = api_server.extract_receipt(
         file=upload,
-        ocr_engine="dummy",
+        ocr_engine="tesseract",
         extractor_mode="regex_b1",
         enable_lss_retry=False,
         use_layout=False,

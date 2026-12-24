@@ -12,7 +12,6 @@ GO
 USE [VietReceiptExpenseDB];
 GO
 
-IF OBJECT_ID(N'dbo.audit_logs', N'U') IS NULL
 IF OBJECT_ID(N'dbo.users', N'U') IS NULL
 BEGIN
     CREATE TABLE dbo.users (
@@ -59,6 +58,9 @@ BEGIN
         discount              BIGINT        NOT NULL CONSTRAINT DF_exp_disc DEFAULT 0,
         vat_amount            BIGINT        NOT NULL CONSTRAINT DF_exp_vat DEFAULT 0,
         total_cost            BIGINT        NOT NULL,
+        cash_received         BIGINT        NULL,
+        change_returned       BIGINT        NULL,
+        image_hash            NVARCHAR(64)  NULL,
         payment_method        NVARCHAR(80)  NULL,
         receipt_type          NVARCHAR(80)  NULL,
         business_domain       NVARCHAR(80)  NULL,
@@ -80,18 +82,20 @@ BEGIN
     );
     CREATE INDEX IX_expenses_user_date ON dbo.expenses(user_id, expense_date);
     CREATE INDEX IX_expenses_hitl_status ON dbo.expenses(hitl_status, needs_human_review);
+    CREATE INDEX IX_expenses_user_image_hash ON dbo.expenses(user_id, image_hash);
 END
 GO
 
 IF OBJECT_ID(N'dbo.expense_items', N'U') IS NULL
 BEGIN
     CREATE TABLE dbo.expense_items (
-        id          INT IDENTITY(1,1) PRIMARY KEY,
-        expense_id  INT           NOT NULL,
-        item_name   NVARCHAR(255) NOT NULL,
-        quantity    FLOAT         NOT NULL CONSTRAINT DF_item_qty DEFAULT 1.0,
-        unit_price  BIGINT        NULL,
-        total_price BIGINT        NULL,
+        id             INT IDENTITY(1,1) PRIMARY KEY,
+        expense_id     INT           NOT NULL,
+        item_name      NVARCHAR(255) NOT NULL,
+        quantity       FLOAT         NOT NULL CONSTRAINT DF_item_qty DEFAULT 1.0,
+        original_price BIGINT        NULL,
+        unit_price     BIGINT        NULL,
+        total_price    BIGINT        NULL,
         CONSTRAINT FK_items_expense FOREIGN KEY (expense_id) REFERENCES dbo.expenses(id) ON DELETE CASCADE
     );
     CREATE INDEX IX_items_expense_id ON dbo.expense_items(expense_id);

@@ -328,7 +328,7 @@
         }
     }
 
-    async function saveCurrentReceiptToExpenses() {
+    async function saveCurrentReceiptToExpenses(allowDuplicate = false) {
         if (!authUser) {
             toast("Vui lòng đăng nhập để lưu hóa đơn vào Sổ chi tiêu SQL Server.", "info");
             openAuthModal("login");
@@ -341,6 +341,9 @@
             toast("Chưa có dữ liệu hóa đơn đã quét để lưu.", "info");
             return;
         }
+        const saveBtn = document.getElementById("btn-save-expense");
+        if (saveBtn) saveBtn.disabled = true;
+
         const cls = window.currentClassification || {};
         const payload = {
             seller_name: rd.seller_name || "Hóa đơn bán lẻ",
@@ -353,9 +356,13 @@
             discount: rd.discount || 0,
             vat_amount: rd.vat_amount || 0,
             total_cost: Number(rd.total_cost || 0),
+            cash_received: rd.cash_received != null ? Number(rd.cash_received) : null,
+            change_returned: rd.change_returned != null ? Number(rd.change_returned) : null,
+            image_hash: window.currentImageHash || null,
+            allow_duplicate: Boolean(allowDuplicate),
             payment_method: rd.payment_method || null,
-            receipt_type: cls.document_type || cls.receipt_type_label || null,
-            business_domain: cls.business_domain || cls.business_domain_label || null,
+            receipt_type: cls.document_type || null,
+            business_domain: cls.business_domain || null,
             ocr_engine_used: window.currentOcrEngineUsed || null,
             pipeline_mode: document.getElementById("select-pipeline-mode")?.value || "baseline",
             is_valid: window.lastExtractionValid !== false,
@@ -365,15 +372,37 @@
             items: (rd.items || []).map((it) => ({
                 item_name: it.item_name || "Mặt hàng",
                 quantity: Number(it.quantity || 1),
+                original_price: it.original_price != null ? Number(it.original_price) : null,
                 unit_price: it.unit_price != null ? Number(it.unit_price) : null,
                 total_price: it.total_price != null ? Number(it.total_price) : null,
             })),
         };
         try {
-            const res = await apiFetch("/api/expenses", {
+            const headers = { "Content-Type": "application/json" };
+            const tk = getToken();
+            if (tk) headers["Authorization"] = "Bearer " + tk;
+            const resp = await fetch("/api/expenses", {
                 method: "POST",
+                headers,
                 body: JSON.stringify(payload),
             });
+            const res = await resp.json().catch(() => ({}));
+            if (resp.status === 409) {
+                const force = await showConfirmDialog({
+                    title: "Hóa đơn đã được lưu trước đó",
+                    message: `${res.detail || "Hóa đơn này đã tồn tại trong Sổ chi tiêu."} Bạn có chắc muốn lưu thêm bản sao mới không?`,
+                    confirmText: "Vẫn lưu bản sao",
+                    tone: "primary",
+                });
+                if (force) {
+                    if (saveBtn) saveBtn.disabled = false;
+                    return saveCurrentReceiptToExpenses(true);
+                }
+                return;
+            }
+            if (!resp.ok) {
+                throw new Error(res.detail || `Lỗi HTTP ${resp.status}`);
+            }
             toast(`Đã lưu hóa đơn #${res.expense.id} (${fmtVnd(res.expense.total_cost)}) vào SQL Server!`, "success");
             if (res.budget_alerts && res.budget_alerts.length > 0) {
                 const top = res.budget_alerts[0];
@@ -384,6 +413,8 @@
             }
         } catch (err) {
             toast("Lưu sổ chi tiêu thất bại: " + err.message, "error");
+        } finally {
+            if (saveBtn) saveBtn.disabled = false;
         }
     }
 
@@ -675,6 +706,7 @@
             const hBody = document.getElementById("adm-hitl-body");
             if (hBody) {
                 const items = hitlRes.items || [];
+                const hitlMap = new Map(items.map((x) => [String(x.id), x]));
                 hBody.innerHTML = items.length
                     ? items
                           .map(
@@ -684,43 +716,19 @@
                             <td class="py-2 px-3 font-medium">${escapeHtml(it.seller_name || "Không rõ")}</td>
                             <td class="py-2 px-3 text-right font-bold num-clean">${fmtVnd(it.total_cost)}</td>
                             <td class="py-2 px-3 text-[11px] text-slate-500">${escapeHtml(it.pipeline_mode)} (${escapeHtml(it.ocr_engine_used || "-")})</td>
-                            <td class="py-2 px-3 text-right space-x-2">
-                                <button data-hitl-ok="${escapeHtml(it.id)}" class="px-2 py-1 rounded bg-emerald-600 text-white text-[11px]">Duyệt</button>
-                                <button data-hitl-rej="${escapeHtml(it.id)}" class="px-2 py-1 rounded bg-rose-600 text-white text-[11px]">Từ chối</button>
+                            <td class="py-2 px-3 text-right">
+                                <button data-hitl-review="${escapeHtml(it.id)}" class="px-2.5 py-1 rounded bg-primary-600 hover:bg-primary-700 text-white text-[11px] font-semibold">Kiểm duyệt</button>
                             </td>
                         </tr>`
                           )
                           .join("")
                     : '<tr><td colspan="5" class="py-5 text-center text-xs text-slate-400">Không có hóa đơn nào đang chờ duyệt HITL.</td></tr>';
 
-                hBody.querySelectorAll("[data-hitl-ok]").forEach((btn) => {
-                    btn.addEventListener("click", async () => {
-                        const id = btn.getAttribute("data-hitl-ok");
-                        try {
-                            await apiFetch(`/api/admin/hitl/${id}/review`, {
-                                method: "POST",
-                                body: JSON.stringify({ decision: "approved" }),
-                            });
-                            toast(`Đã phê duyệt hóa đơn #${id}.`, "success");
-                            loadAdminDashboard();
-                        } catch (err) {
-                            toast(err.message, "error");
-                        }
-                    });
-                });
-                hBody.querySelectorAll("[data-hitl-rej]").forEach((btn) => {
-                    btn.addEventListener("click", async () => {
-                        const id = btn.getAttribute("data-hitl-rej");
-                        try {
-                            await apiFetch(`/api/admin/hitl/${id}/review`, {
-                                method: "POST",
-                                body: JSON.stringify({ decision: "rejected" }),
-                            });
-                            toast(`Đã từ chối hóa đơn #${id}.`, "info");
-                            loadAdminDashboard();
-                        } catch (err) {
-                            toast(err.message, "error");
-                        }
+                hBody.querySelectorAll("[data-hitl-review]").forEach((btn) => {
+                    btn.addEventListener("click", () => {
+                        const id = btn.getAttribute("data-hitl-review");
+                        const target = hitlMap.get(String(id));
+                        if (target) openHitlReviewModal(target);
                     });
                 });
             }
@@ -740,6 +748,72 @@
             }
         } catch (err) {
             toast("Lỗi tải trang Quản trị: " + err.message, "error");
+        }
+    }
+
+    let currentHitlItem = null;
+
+    function openHitlReviewModal(item) {
+        const modal = document.getElementById("hitl-review-modal");
+        if (!modal || !item) return;
+        currentHitlItem = item;
+        const titleEl = document.getElementById("hitl-modal-title");
+        const metaEl = document.getElementById("hitl-modal-meta");
+        const sellerEl = document.getElementById("hitl-edit-seller");
+        const totalEl = document.getElementById("hitl-edit-total");
+        const noteEl = document.getElementById("hitl-edit-note");
+
+        if (titleEl) titleEl.textContent = `Kiểm duyệt hóa đơn #${item.id}`;
+        if (metaEl) metaEl.textContent = `Chủ sở hữu: @${item.owner_username || "?"} • Chế độ: ${item.pipeline_mode || "baseline"} (${item.ocr_engine_used || "-"})`;
+        if (sellerEl) sellerEl.value = item.seller_name || "";
+        if (totalEl) totalEl.value = item.total_cost != null ? String(item.total_cost) : "0";
+        if (noteEl) noteEl.value = "";
+        modal.classList.remove("hidden");
+    }
+
+    function closeHitlReviewModal() {
+        document.getElementById("hitl-review-modal")?.classList.add("hidden");
+        currentHitlItem = null;
+    }
+
+    async function submitHitlReview(decision) {
+        if (!currentHitlItem) return;
+        const id = currentHitlItem.id;
+        const sellerVal = document.getElementById("hitl-edit-seller")?.value.trim();
+        const totalRaw = document.getElementById("hitl-edit-total")?.value;
+        const noteVal = document.getElementById("hitl-edit-note")?.value.trim();
+        const totalParsed = totalRaw !== "" && totalRaw != null ? parseInt(totalRaw, 10) : null;
+        if (totalParsed != null && (Number.isNaN(totalParsed) || totalParsed < 0)) {
+            toast("Tổng tiền không hợp lệ (phải >= 0).", "error");
+            return;
+        }
+        const approveBtn = document.getElementById("hitl-btn-approve");
+        const rejectBtn = document.getElementById("hitl-btn-reject");
+        if (approveBtn) approveBtn.disabled = true;
+        if (rejectBtn) rejectBtn.disabled = true;
+        try {
+            await apiFetch(`/api/admin/hitl/${id}/review`, {
+                method: "POST",
+                body: JSON.stringify({
+                    decision,
+                    corrected_seller_name: sellerVal || null,
+                    corrected_total_cost: totalParsed,
+                    review_note: noteVal || null,
+                }),
+            });
+            toast(
+                decision === "approved"
+                    ? `Đã phê duyệt & cập nhật hóa đơn #${id}.`
+                    : `Đã từ chối hóa đơn #${id}.`,
+                decision === "approved" ? "success" : "info"
+            );
+            closeHitlReviewModal();
+            loadAdminDashboard();
+        } catch (err) {
+            toast("Lỗi kiểm duyệt HITL: " + err.message, "error");
+        } finally {
+            if (approveBtn) approveBtn.disabled = false;
+            if (rejectBtn) rejectBtn.disabled = false;
         }
     }
 
@@ -806,14 +880,6 @@
             const lbl = document.getElementById("pw-strength-label");
             if (lbl) lbl.textContent = v ? `Độ mạnh: ${labels[Math.max(0, score - 1)]}` : "Độ mạnh mật khẩu";
         });
-        document.getElementById("btn-fill-admin-demo")?.addEventListener("click", () => {
-            toggleAuthMode("login");
-            const idEl = document.getElementById("auth-ident");
-            const pwEl = document.getElementById("auth-password");
-            if (idEl) idEl.value = "admin";
-            if (pwEl) pwEl.value = "Admin@123456";
-            showAuthInlineAlert("Đã điền sẵn tài khoản Admin mẫu — nhấn Đăng nhập để vào hệ thống.", "success");
-        });
         document.getElementById("auth-modal")?.addEventListener("click", (e) => {
             if (e.target && e.target.id === "auth-modal") closeAuthModal();
         });
@@ -821,7 +887,7 @@
             if (e.key === "Escape") closeAuthModal();
         });
 
-        document.getElementById("btn-save-expense")?.addEventListener("click", saveCurrentReceiptToExpenses);
+        document.getElementById("btn-save-expense")?.addEventListener("click", () => saveCurrentReceiptToExpenses(false));
         document.getElementById("btn-exp-refresh")?.addEventListener("click", loadExpenseDashboard);
         document.getElementById("btn-exp-clear-month")?.addEventListener("click", () => {
             const mEl = document.getElementById("exp-filter-month");
@@ -844,6 +910,14 @@
         });
         document.getElementById("budget-form")?.addEventListener("submit", handleSaveBudget);
         document.getElementById("btn-exp-export-excel")?.addEventListener("click", exportMonthlyExcel);
+
+        document.getElementById("hitl-modal-close")?.addEventListener("click", closeHitlReviewModal);
+        document.getElementById("hitl-btn-cancel")?.addEventListener("click", closeHitlReviewModal);
+        document.getElementById("hitl-btn-approve")?.addEventListener("click", () => submitHitlReview("approved"));
+        document.getElementById("hitl-btn-reject")?.addEventListener("click", () => submitHitlReview("rejected"));
+        document.getElementById("hitl-review-modal")?.addEventListener("click", (e) => {
+            if (e.target && e.target.id === "hitl-review-modal") closeHitlReviewModal();
+        });
     }
 
     window.addEventListener("DOMContentLoaded", bootExpenseModule);

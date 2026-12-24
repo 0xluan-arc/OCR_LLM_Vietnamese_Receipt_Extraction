@@ -47,21 +47,20 @@ Chỉ trích xuất thông tin CÓ THẬT trong văn bản OCR đầu vào thàn
   "tax_id": string hoặc null,
   "invoice_number": string hoặc null,
   "timestamp": string hoặc null,
-  "items": [{"item_name": string, "quantity": float, "unit_price": int hoặc null, "total_price": int hoặc null}],
+  "items": [{"item_name": string, "quantity": float, "original_price": int hoặc null, "unit_price": int hoặc null, "total_price": int hoặc null}],
   "subtotal": int hoặc null,
   "discount": int hoặc null,
   "vat_amount": int hoặc null,
   "total_cost": int hoặc null,
+  "cash_received": int hoặc null,
+  "change_returned": int hoặc null,
   "payment_method": string hoặc null
 }
 Quy tắc BẮT BUỘC:
-1. CẤM TUYỆT ĐỐI tự bịa hoặc điền dữ liệu mẫu giả. Không thấy trong văn bản OCR -> trả về null.
-2. Mọi số tiền phải là số nguyên dương VNĐ (bỏ dấu chấm/phẩy hàng nghìn, đơn vị 'k' nhân 1000).
-3. Phân biệt rõ 'total_cost' (Tổng cộng tiền thanh toán / Phải trả) với 'Tiền khách đưa' và 'Tiền thừa'. TUYỆT ĐỐI KHÔNG lấy số điện thoại, Hotline (024..., 09..., 1800..., 1900...), Mã số thuế, Số hóa đơn hay Mã vạch làm total_cost/subtotal.
-4. Với hóa đơn GTGT nhiều dòng hàng, lấy dòng TỔNG CỘNG cuối bảng cho subtotal / vat_amount / total_cost, không lấy nhầm tiền của 1 mặt hàng đơn lẻ.
-5. Kiểm tra ràng buộc kế toán: subtotal - (discount or 0) + (vat_amount or 0) == total_cost.
-6. Hóa đơn siêu thị Việt Nam thường in 2 dòng/món (dòng trên: [Mã vạch 8-13 số] Tên hàng; dòng dưới: [Giá bán:] [SL] [ĐVT: GOI/HOP/CAI/CHAI/CHA...] [Đơn giá] [Thành tiền]). Phải lấy CHỮ TÊN HÀNG (bỏ mã vạch số ở đầu) ghép với số tiền ở dòng dưới; TUYỆT ĐỐI KHÔNG điền mã vạch toàn số hoặc ĐVT làm item_name.
-7. Chỉ xuất duy nhất 1 JSON object hợp lệ, không thêm lời giải thích.
+1. Chuẩn hóa tiền VNĐ thành số nguyên dương (bỏ đ/VND, bỏ dấu '.' và ',' ngăn cách nghìn: 146,010 -> 146010, 51.000 -> 51000; CẤM hiểu nhầm dấu chấm nghìn thành số thập phân).
+2. Nếu 1 dòng món có 2 đơn giá (giá niêm yết/giá đăng ký và giá bán giảm): đưa giá cao hơn vào original_price, đưa giá nhân với quantity ra total_price vào unit_price.
+3. Trường nào không xuất hiện trong văn bản OCR hoặc chứa ký hiệu [?] bắt buộc trả về null, tuyệt đối không bịa; không lấy SĐT/Hotline/MST/Mã vạch làm total_cost.
+4. Phân biệt rõ total_cost (Tổng thanh toán) với cash_received (Tiền khách trả) và change_returned (Tiền thối/trả lại). Chỉ xuất duy nhất 1 JSON object hợp lệ, không thêm lời giải thích.
 """
 
 
@@ -188,9 +187,27 @@ def _normalize_llm_parsed_dict(d: Dict[str, Any]) -> Dict[str, Any]:
             return parse_currency(s)
         return None
 
-    for m_field in ("subtotal", "discount", "vat_amount", "total_cost"):
+    # Hỗ trợ alias schema phẳng từ Tầng 3 (address -> seller_address, date -> timestamp, vat -> vat_amount)
+    if "seller_address" not in d and "address" in d:
+        d["seller_address"] = d.pop("address")
+    if "timestamp" not in d and "date" in d:
+        d["timestamp"] = d.pop("date")
+    if "vat_amount" not in d and "vat" in d:
+        d["vat_amount"] = d.pop("vat")
+
+    # Chuẩn hóa ký hiệu mờ [?] thành null (cấm bịa dữ liệu)
+    for str_field in ("seller_name", "seller_address", "seller_phone", "tax_id", "invoice_number", "timestamp", "payment_method"):
+        val_s = d.get(str_field)
+        if isinstance(val_s, str) and ("[?]" in val_s or not val_s.strip()):
+            d[str_field] = None
+
+    for m_field in ("subtotal", "discount", "vat_amount", "total_cost", "cash_received", "change_returned"):
         if m_field in d:
-            d[m_field] = _norm_money(d[m_field])
+            raw_m = d[m_field]
+            if isinstance(raw_m, str) and "[?]" in raw_m:
+                d[m_field] = None
+            else:
+                d[m_field] = _norm_money(raw_m)
 
     raw_items = d.get("items")
     if isinstance(raw_items, list):
@@ -198,8 +215,8 @@ def _normalize_llm_parsed_dict(d: Dict[str, Any]) -> Dict[str, Any]:
         for it in raw_items:
             if not isinstance(it, dict):
                 continue
-            nm = str(it.get("item_name") or "").strip()
-            if not nm:
+            nm = str(it.get("item_name") or it.get("name") or "").strip()
+            if not nm or nm == "[?]":
                 continue
             qty_raw = it.get("quantity", 1.0)
             try:
@@ -208,12 +225,14 @@ def _normalize_llm_parsed_dict(d: Dict[str, Any]) -> Dict[str, Any]:
                     qty = 1.0
             except Exception:
                 qty = 1.0
+            op = _norm_money(it.get("original_price"))
             up = _norm_money(it.get("unit_price"))
             tp = _norm_money(it.get("total_price"))
             clean_items.append(
                 {
                     "item_name": nm,
                     "quantity": qty,
+                    "original_price": op,
                     "unit_price": up,
                     "total_price": tp,
                 }
@@ -271,6 +290,7 @@ class LLMExtractor(BaseExtractor):
         memory_store: Optional[ContinuumMemoryStore] = None,
         custom_chat_fn: Optional[Callable[[List[Dict[str, str]]], Union[str, Dict[str, Any]]]] = None,
         timeout_sec: Optional[int] = None,
+        allow_fallback: bool = False,
     ):
         super().__init__(name="llm_extractor")
         self.provider = (provider or config.llm.provider).lower()
@@ -284,6 +304,7 @@ class LLMExtractor(BaseExtractor):
         self.enable_lss_retry = enable_lss_retry
         self.memory_store = memory_store
         self.custom_chat_fn = custom_chat_fn
+        self.allow_fallback = bool(allow_fallback)
 
         # Thuộc tính theo dõi đo lường chi phí và cơ chế ngạc nhiên LSS
         self.last_input_tokens: int = 0
@@ -291,6 +312,8 @@ class LLMExtractor(BaseExtractor):
         self.last_retry_count: int = 0
         self.last_needs_human_review: bool = False
         self.last_raw_response: str = ""
+        self.last_fallback_used: bool = False
+        self.last_fallback_reason: Optional[str] = None
 
     def is_configured(self) -> Tuple[bool, Optional[str]]:
         """Kiểm tra tính sẵn sàng của mô-đun LLM."""
@@ -358,30 +381,33 @@ class LLMExtractor(BaseExtractor):
             content = str(res)
             return content, len(json.dumps(messages)) // 4, len(content) // 4
 
+        self.last_fallback_used = False
+        self.last_fallback_reason = None
         configured, reason = self.is_configured()
         if not configured:
-            if self.provider in ("openai", "gemini", "groq") and not self.api_key:
-                raise LLMNotConfiguredError(reason)
+            if not self.allow_fallback:
+                raise LLMNotConfiguredError(
+                    reason or f"LLM provider '{self.provider}' chưa sẵn sàng (allow_fallback=False)."
+                )
+            self.last_fallback_used = True
+            self.last_fallback_reason = reason or "LLM chưa được cấu hình"
             return self._local_nested_document_ai_inference(messages)
 
         if self.provider == "ollama":
-            # Dùng endpoint gốc /api/chat của Ollama để áp dụng repeat_penalty, num_ctx động (2048/4096) và keep_alive hợp lý
+            # Chuẩn Tầng 3 (6GB VRAM): format="json", keep_alive=0, num_ctx=2048, num_predict=768, temperature=0.0, repeat_penalty=1.05
             ollama_root = re.sub(r"/v1/?$", "", self.base_url.rstrip("/"))
             url = f"{ollama_root}/api/chat"
-            est_prompt_tokens = sum(len(str(m.get("content", ""))) for m in messages) // 3
-            dynamic_num_ctx = 2048 if est_prompt_tokens <= 950 else 4096
-            keep_alive_val = os.getenv("OLLAMA_KEEP_ALIVE", "3m").strip() or "3m"
             payload = {
                 "model": self.model,
                 "messages": messages,
                 "stream": False,
                 "format": "json",
-                "keep_alive": keep_alive_val,
+                "keep_alive": 0,
                 "options": {
-                    "num_ctx": dynamic_num_ctx,
-                    "num_predict": 1024 if dynamic_num_ctx == 2048 else 1280,
+                    "num_ctx": 2048,
+                    "num_predict": 768,
                     "temperature": 0.0,
-                    "repeat_penalty": 1.15,
+                    "repeat_penalty": 1.05,
                     "repeat_last_n": 128,
                 },
             }

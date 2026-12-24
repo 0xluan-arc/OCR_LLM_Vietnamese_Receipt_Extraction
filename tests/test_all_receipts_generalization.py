@@ -215,11 +215,14 @@ class TestAllReceiptsGeneralization:
         )
         assert cleaned.total_cost == 304326
 
-    def test_api_server_mode_mapping_and_is_valid_flag(self):
+    def test_api_server_mode_mapping_and_is_valid_flag(self, monkeypatch):
         """Kiểm tra Backend server.py ánh xạ đúng các chế độ KIE và giữ cờ is_valid nhất quán."""
         from io import BytesIO
         from starlette.datastructures import UploadFile as StarletteUploadFile
-        from receipt_extraction.api.server import extract_receipt
+        from receipt_extraction.api import server as api_server
+        from receipt_extraction.ocr.dummy_ocr import DummyOCREngine
+
+        monkeypatch.setattr(api_server, "get_ocr_engine", lambda *a, **kw: DummyOCREngine())
 
         # Tạo một ảnh hợp lệ mẫu
         from PIL import Image
@@ -231,7 +234,7 @@ class TestAllReceiptsGeneralization:
         upload_file = StarletteUploadFile(filename="test.jpg", file=buf)
 
         # Chế độ Regex Baseline
-        res_regex = extract_receipt(file=upload_file, ocr_engine="dummy", extractor_mode="regex_baseline")
+        res_regex = api_server.extract_receipt(file=upload_file, ocr_engine="tesseract", extractor_mode="regex_baseline")
         assert res_regex["metadata"]["adaptation_mode"] == "regex_baseline"
         # Đảm bảo nhất quán: is_valid = (len(actionable_issues) == 0)
         actionable = [i for i in res_regex["validation_issues"] if i["severity"] in ("warning", "error")]

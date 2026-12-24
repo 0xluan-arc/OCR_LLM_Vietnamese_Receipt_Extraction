@@ -20,8 +20,11 @@ Thiết kế theo Strategy Pattern đảm bảo tương thích ngược 100%:
 from __future__ import annotations
 
 import base64
+import logging
 import time
 from dataclasses import dataclass, field
+
+logger = logging.getLogger(__name__)
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
@@ -117,12 +120,14 @@ def score_extraction_state(issues: List[ValidationIssue], data: ReceiptData) -> 
 
 @dataclass
 class AgenticLoopConfig:
-    """Cấu hình cho vòng lặp Agentic Self-Correcting Document AI."""
+    """Cấu hình cho vòng lặp Agentic Self-Correcting Document AI (khóa tốc độ <= 90s, trần cứng 105s)."""
     mode: str = "baseline"  # "baseline" | "vlm" | "agentic_vlm"
     enable_wild_preprocessing: bool = False
-    max_retries: int = 2
+    max_retries: int = 1
+    zoom_cutoff_sec: float = 60.0
+    hard_timeout_sec: float = 105.0
     confidence_threshold: float = 0.65
-    crop_padding_ratio: float = 0.12
+    crop_padding_ratio: float = 0.20
     crop_upscale_factor: float = 2.0
     include_trace_images: bool = False
     unload_vlm_between_phases: bool = True
@@ -141,6 +146,7 @@ class PipelineRunOutput:
     vram_unload_events: List[str] = field(default_factory=list)
     best_state_rollbacks: int = 0
     preprocess_transforms: List[str] = field(default_factory=list)
+    preprocess_time_sec: float = 0.0
 
 
 def _encode_image_to_jpeg_bytes(img: np.ndarray) -> bytes:
@@ -303,6 +309,7 @@ class AgenticSelfCorrectingPipeline:
         # ==================================================================
         # BƯỚC 1: TIỀN XỬ LÝ ẢNH (Tương thích ngược: baseline không bắt buộc wild)
         # ==================================================================
+        t_prep_0 = time.perf_counter()
         orig_img = self._decode_original(image_input)
         orig_h, orig_w = orig_img.shape[:2]
 
@@ -331,15 +338,21 @@ class AgenticSelfCorrectingPipeline:
                     )
                     proc_img = p_img if p_img is not None else orig_img.copy()
                     prep_transforms = list((p_meta or {}).get("applied_transforms", []))
-                except Exception:
+                except Exception as exc:
+                    logger.warning("Tiền xử lý tiêu chuẩn gặp lỗi, sử dụng ảnh gốc: %s", exc)
                     proc_img = orig_img.copy()
             else:
                 proc_img = orig_img.copy()
 
         proc_h, proc_w = proc_img.shape[:2]
-        ocr_input: Union[bytes, np.ndarray] = (
-            _encode_image_to_jpeg_bytes(proc_img) if CV2_AVAILABLE else proc_img
-        )
+        preprocess_time_sec = round(time.perf_counter() - t_prep_0, 4)
+        if CV2_AVAILABLE and run_mode in ("vlm", "agentic_vlm"):
+            from receipt_extraction.preprocess.wild_enhancer import prepare_global_vlm_image_bytes
+
+            # Bản 2 gửi Global VLM (max_side=1024 hoặc 1280/w<=640 cho hóa đơn dài, quality=88); giữ nguyên orig_img độ phân giải cao cho Zoom
+            ocr_input: Union[bytes, np.ndarray] = prepare_global_vlm_image_bytes(proc_img, quality=88)
+        else:
+            ocr_input = _encode_image_to_jpeg_bytes(proc_img) if CV2_AVAILABLE else proc_img
 
         # ==================================================================
         # BƯỚC 2: GLOBAL OCR PASS + NHẢ VRAM TRƯỚC KHI SANG LLM
@@ -389,6 +402,7 @@ class AgenticSelfCorrectingPipeline:
                 vram_unload_events=unload_events,
                 best_state_rollbacks=0,
                 preprocess_transforms=prep_transforms,
+                preprocess_time_sec=preprocess_time_sec,
             )
 
         # ==================================================================
@@ -407,8 +421,27 @@ class AgenticSelfCorrectingPipeline:
         rollbacks = 0
         current_ocr = ocr_res
 
-        # Nếu Lượt 1 đã hợp lệ và không có dị thường -> dừng ngay (0 retry)
-        while (not best_valid or len(anomalies) > 0) and retries_done < self.loop_config.max_retries:
+        from receipt_extraction.validation.receipt_validator import passes_three_accounting_invariants
+
+        # Luật Tầng 4: Bỏ qua Zoom ngay (~30s) nếu đã có seller_name, total_cost >= 500 và đạt Bất biến 1 + (2 hoặc 3)
+        skip_zoom_early = passes_three_accounting_invariants(best_data) and best_valid
+        max_zoom_rounds = max(0, int(self.loop_config.max_retries))
+
+        # Chỉ chạy Zoom khi lệch toán học/thiếu trường trọng yếu VÀ chưa vượt quá zoom_cutoff_sec (60s) & hard_timeout_sec (105s)
+        while (
+            not skip_zoom_early
+            and (not best_valid or len(anomalies) > 0)
+            and retries_done < max_zoom_rounds
+        ):
+            elapsed_now = time.time() - t0
+            if elapsed_now >= float(self.loop_config.zoom_cutoff_sec) or elapsed_now >= float(self.loop_config.hard_timeout_sec):
+                logger.warning(
+                    "Bỏ qua vòng Zoom-Crop vì đã chạm ngân sách thời gian (elapsed=%.1fs, cutoff=%.1fs, hard_cap=%.1fs).",
+                    elapsed_now,
+                    self.loop_config.zoom_cutoff_sec,
+                    self.loop_config.hard_timeout_sec,
+                )
+                break
             # Lọc các anomaly có suspect_bboxes; ưu tiên lỗi tài chính/mặt hàng trước, bỏ qua LOW_OCR_CONFIDENCE nếu đã có lỗi nghiệp vụ
             actionable_anomalies = [a for a in anomalies if a.suspect_bboxes]
             non_conf = [a for a in actionable_anomalies if a.code != "LOW_OCR_CONFIDENCE"]
@@ -460,6 +493,17 @@ class AgenticSelfCorrectingPipeline:
 
             # Ràng buộc 3: Nhả VRAM sau lượt Zoom Re-OCR TRƯỚC KHI gọi LLM Self-Correction
             self._maybe_unload_vram(zoom_eng, f"after_zoom_ocr_retry_{retries_done}", unload_events)
+
+            if (time.time() - t0) >= float(self.loop_config.hard_timeout_sec):
+                logger.warning(
+                    "Chạm trần cứng hard_timeout_sec=%.1fs sau Zoom Re-OCR; dừng ngay để đảm bảo <= 105s.",
+                    self.loop_config.hard_timeout_sec,
+                )
+                for rec in step_records:
+                    rec["score_after"] = best_score
+                    rec["accepted"] = False
+                    agentic_trace.append(rec)
+                break
 
             merged_ocr = _build_zoom_merged_ocr_result(current_ocr, zoom_entries, best_issues)
 
@@ -554,4 +598,5 @@ class AgenticSelfCorrectingPipeline:
             vram_unload_events=unload_events,
             best_state_rollbacks=rollbacks,
             preprocess_transforms=prep_transforms,
+            preprocess_time_sec=preprocess_time_sec,
         )

@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any, Dict
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
@@ -16,12 +17,30 @@ from receipt_extraction.db.models import User
 
 router = APIRouter(prefix="/api/auth", tags=["Authentication"])
 
+_EMAIL_REGEX = re.compile(r"^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$")
+
 
 class RegisterRequest(BaseModel):
     username: str = Field(..., min_length=3, max_length=64)
     email: str = Field(..., min_length=5, max_length=150)
     full_name: str = Field(..., min_length=2, max_length=150)
     password: str = Field(..., min_length=6, max_length=128)
+
+    @field_validator("email")
+    @classmethod
+    def validate_email_format(cls, value: str) -> str:
+        cleaned = value.strip().lower()
+        if not _EMAIL_REGEX.match(cleaned):
+            raise ValueError("Địa chỉ email không hợp lệ (ví dụ: ten@domain.com).")
+        return cleaned
+
+    @field_validator("username")
+    @classmethod
+    def validate_username_format(cls, value: str) -> str:
+        cleaned = value.strip().lower()
+        if not re.match(r"^[a-z0-9._-]{3,64}$", cleaned):
+            raise ValueError("Tên đăng nhập chỉ được chứa chữ thường, số và các ký tự . _ - (3-64 ký tự).")
+        return cleaned
 
 
 class LoginRequest(BaseModel):
@@ -43,10 +62,8 @@ def _serialize_user(user: User) -> Dict[str, Any]:
 
 @router.post("/register", status_code=status.HTTP_201_CREATED)
 def register_user(req: RegisterRequest, db: Session = Depends(get_db)) -> Dict[str, Any]:
-    uname = req.username.strip().lower()
-    email = req.email.strip().lower()
-    if "@" not in email:
-        raise HTTPException(status_code=400, detail="Địa chỉ email không hợp lệ.")
+    uname = req.username
+    email = req.email
 
     dup = db.execute(select(User).where(or_(User.username == uname, User.email == email))).scalar_one_or_none()
     if dup is not None:

@@ -1,11 +1,14 @@
 """Adapter toàn diện cho Tesseract OCR Engine trên Windows và Linux."""
 
+import logging
 import os
 import shutil
 import time
 from pathlib import Path
 from typing import Union, Tuple, Optional, List, Dict, Any
 import io
+
+logger = logging.getLogger(__name__)
 
 from .base import BaseOCREngine, OCRResult, OCRLine, OCRBoundingBox
 from receipt_extraction.config import config, PROJECT_ROOT
@@ -163,8 +166,8 @@ class TesseractOCREngine(BaseOCREngine):
             try:
                 from receipt_extraction.ocr.vietocr_engine import clean_tabular_document_for_ocr
                 img, _is_tabular = clean_tabular_document_for_ocr(img)
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.warning("Bỏ qua bước khử kẻ bảng/watermark cho Tesseract OCR do lỗi: %s", exc)
 
             # Chuẩn bị cấu hình tesseract (dùng TESSDATA_PREFIX và posix path tránh lỗi quote của shlex trên Windows)
             if self.tessdata_dir:

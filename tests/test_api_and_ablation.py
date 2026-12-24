@@ -65,12 +65,28 @@ class _StubSeqExtractor(BaseExtractor):
         return out, {"total_cost": True}
 
 
-def test_fastapi_extract_baseline_mode_backward_compatible():
-    """POST /api/extract với mode='baseline' giữ nguyên 100% cấu trúc JSON cũ và không có agentic_trace."""
+def test_fastapi_extract_baseline_mode_backward_compatible(monkeypatch):
+    """POST /api/extract với mode='baseline' giữ nguyên cấu trúc JSON cũ, chặn dummy engine trên production."""
+    from fastapi import HTTPException
+    from receipt_extraction.ocr.dummy_ocr import DummyOCREngine
+
+    # 1. Production API cấm gọi ocr_engine='dummy'
+    upload_dummy = UploadFile(file=io.BytesIO(_make_jpeg_bytes()), filename="test_receipt.jpg")
+    with pytest.raises(HTTPException) as exc_info:
+        api_server.extract_receipt(
+            file=upload_dummy,
+            ocr_engine="dummy",
+            extractor_mode="regex_b1",
+            mode="baseline",
+        )
+    assert exc_info.value.status_code == 400
+
+    # 2. Chạy baseline với engine được inject trong test
+    monkeypatch.setattr(api_server, "get_ocr_engine", lambda *a, **kw: DummyOCREngine())
     upload = UploadFile(file=io.BytesIO(_make_jpeg_bytes()), filename="test_receipt.jpg")
     body = api_server.extract_receipt(
         file=upload,
-        ocr_engine="dummy",
+        ocr_engine="tesseract",
         extractor_mode="regex_b1",
         enable_lss_retry=True,
         use_layout=False,
@@ -83,6 +99,7 @@ def test_fastapi_extract_baseline_mode_backward_compatible():
     assert "validation_issues" in body
     assert "metadata" in body
     assert "agentic_trace" not in body
+    assert body["fallback_used"] is False
 
 
 def test_fastapi_extract_agentic_vlm_with_and_without_trace_images(monkeypatch):
@@ -104,7 +121,7 @@ def test_fastapi_extract_agentic_vlm_with_and_without_trace_images(monkeypatch):
         OCRLine(text="TONG CONG: 500.000", confidence=0.90, bounding_box=OCRBoundingBox(30, 470, 350, 520)),
     ]
 
-    def fake_builder(ocr_engine, extractor, mode, enable_preprocessing, include_trace_images):
+    def fake_builder(ocr_engine, extractor, mode, enable_preprocessing, include_trace_images, allow_fallback=False):
         return AgenticSelfCorrectingPipeline(
             ocr_engine=_StubOCREngine("small_vlm:glm-ocr", ocr_lines),
             extractor=_StubSeqExtractor([mismatch, fixed]),

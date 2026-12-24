@@ -192,7 +192,9 @@ def admin_hitl_queue(
         if e.agentic_trace_json:
             try:
                 trace_parsed = json.loads(e.agentic_trace_json)
-            except Exception:
+            except (ValueError, TypeError) as exc:
+                import logging
+                logging.getLogger(__name__).warning("Không parse được agentic_trace_json cho expense #%s: %s", e.id, exc)
                 trace_parsed = None
         items_out.append(
             {
@@ -222,12 +224,16 @@ def admin_review_hitl(
     if exp is None:
         raise HTTPException(status_code=404, detail="Không tìm thấy hóa đơn cần duyệt.")
 
+    old_seller = exp.seller_name
+    old_total = exp.total_cost
+    old_status = exp.hitl_status
+
     if req.corrected_total_cost is not None:
         exp.total_cost = req.corrected_total_cost
     if req.corrected_seller_name is not None:
-        exp.seller_name = req.corrected_seller_name
+        exp.seller_name = req.corrected_seller_name.strip()
     if req.review_note:
-        exp.note = req.review_note
+        exp.note = req.review_note.strip()
 
     exp.hitl_status = req.decision
     exp.needs_human_review = False
@@ -241,10 +247,24 @@ def admin_review_hitl(
         "HITL_REVIEW",
         "expense",
         str(expense_id),
-        {"decision": req.decision, "total_cost": exp.total_cost, "note": req.review_note},
+        {
+            "decision": req.decision,
+            "changes": {
+                "seller_name": {"old": old_seller, "new": exp.seller_name},
+                "total_cost": {"old": old_total, "new": exp.total_cost},
+                "hitl_status": {"old": old_status, "new": exp.hitl_status},
+            },
+            "note": req.review_note,
+        },
     )
     db.commit()
-    return {"success": True, "expense_id": expense_id, "hitl_status": exp.hitl_status}
+    return {
+        "success": True,
+        "expense_id": expense_id,
+        "hitl_status": exp.hitl_status,
+        "seller_name": exp.seller_name,
+        "total_cost": exp.total_cost,
+    }
 
 
 @router.get("/audit-logs")

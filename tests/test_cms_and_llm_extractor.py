@@ -368,3 +368,32 @@ def test_cosine_similarity_counters():
     assert 0.0 <= sim_low <= 1.0
     assert cosine_similarity_counters(c1, c1) == pytest.approx(1.0, abs=1e-5)
     assert cosine_similarity_counters(c1, Counter()) == 0.0
+
+
+def test_hybrid_extractor_no_silent_fallback_when_llm_offline():
+    """HybridNestedExtractor(allow_fallback=False) bắt buộc ném lỗi thật khi LLM offline, không tụt về regex."""
+    from receipt_extraction.extraction.llm_extractor import LLMNotConfiguredError
+
+    def failing_chat(messages):
+        raise LLMNotConfiguredError("Ollama offline at http://localhost:11434")
+
+    obscure_ocr = OCRResult(engine_name="mock", raw_text="Quán Cà Phê Mới\nTrà đào 45k\nPhải thu 45k")
+
+    # 1. Mặc định allow_fallback=False -> phải re-raise lỗi thật
+    hybrid_strict = HybridNestedExtractor(
+        llm_extractor=LLMExtractor(custom_chat_fn=failing_chat, allow_fallback=False),
+        allow_fallback=False,
+    )
+    with pytest.raises(LLMNotConfiguredError):
+        hybrid_strict.extract(obscure_ocr)
+
+    # 2. Khi bật allow_fallback=True -> cho phép fallback về Regex và gắn cờ minh bạch
+    hybrid_fb = HybridNestedExtractor(
+        llm_extractor=LLMExtractor(custom_chat_fn=failing_chat, allow_fallback=True),
+        allow_fallback=True,
+    )
+    data, _ = hybrid_fb.extract(obscure_ocr)
+    assert hybrid_fb.last_adaptation_mode == "hybrid_fallback_regex"
+    assert hybrid_fb.last_fallback_used is True
+    assert hybrid_fb.last_fallback_reason and "Ollama offline" in hybrid_fb.last_fallback_reason
+    assert data is not None

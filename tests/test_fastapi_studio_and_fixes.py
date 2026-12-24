@@ -61,14 +61,18 @@ def test_api_samples_endpoint() -> None:
         assert "title" in sample_0
 
 
-def test_api_extract_endpoint_and_lss_consistency() -> None:
-    """Kiểm tra extract_receipt với engine dummy và đảm bảo không mâu thuẫn LSS 0 cảnh báo."""
+def test_api_extract_endpoint_and_lss_consistency(monkeypatch) -> None:
+    """Kiểm tra extract_receipt và đảm bảo không mâu thuẫn LSS 0 cảnh báo."""
+    from receipt_extraction.api import server as api_server
+    from receipt_extraction.ocr.dummy_ocr import DummyOCREngine
+
+    monkeypatch.setattr(api_server, "get_ocr_engine", lambda *a, **kw: DummyOCREngine())
     img_bytes = create_test_image_bytes(300, 400)
     upload = UploadFile(file=io.BytesIO(img_bytes), filename="test_receipt.jpg")
 
     res = extract_receipt(
         file=upload,
-        ocr_engine="dummy",
+        ocr_engine="tesseract",
         extractor_mode="regex_b1",
         enable_lss_retry=True,
         use_layout=False,
@@ -139,12 +143,14 @@ def test_api_export_excel_endpoint() -> None:
 
 
 def test_serve_index_html() -> None:
-    """Kiểm tra serve_index_html phục vụ SPA HTML hiện đại và sạch bóng mã LaTeX thô."""
+    """Kiểm tra serve_index_html phục vụ SPA HTML hiện đại, sạch LaTeX thô và không còn nút autofill Admin/số benchmark giả."""
     resp = serve_index_html()
     assert resp.status_code == 200
     html_text = resp.body.decode("utf-8")
     assert "Vietnamese Receipt Document AI Studio" in html_text
-    assert "Nested Learning" in html_text
+    assert "/api/benchmarks" in html_text
+    assert "btn-fill-admin-demo" not in html_text
+    assert "Admin@123456" not in html_text
     # Đảm bảo tuyệt đối không còn mã LaTeX thô $\mathcal{M}_t$ trên giao diện HTML
     assert "\\mathcal" not in html_text
     assert "$\\mathcal" not in html_text

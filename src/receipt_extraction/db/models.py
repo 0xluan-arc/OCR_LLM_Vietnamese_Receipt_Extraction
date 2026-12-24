@@ -72,6 +72,7 @@ class Expense(Base):
     __table_args__ = (
         Index("IX_expenses_user_date", "user_id", "expense_date"),
         Index("IX_expenses_hitl_status", "hitl_status", "needs_human_review"),
+        Index("IX_expenses_user_image_hash", "user_id", "image_hash"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
@@ -90,6 +91,9 @@ class Expense(Base):
     discount: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
     vat_amount: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
     total_cost: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    cash_received: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
+    change_returned: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
+    image_hash: Mapped[Optional[str]] = mapped_column(Unicode(64), nullable=True, index=True)
     payment_method: Mapped[Optional[str]] = mapped_column(Unicode(80), nullable=True)
 
     receipt_type: Mapped[Optional[str]] = mapped_column(Unicode(80), nullable=True)
@@ -130,6 +134,7 @@ class ExpenseItem(Base):
     expense_id: Mapped[int] = mapped_column(Integer, ForeignKey("expenses.id", ondelete="CASCADE"), nullable=False, index=True)
     item_name: Mapped[str] = mapped_column(Unicode(255), nullable=False)
     quantity: Mapped[float] = mapped_column(Float, nullable=False, default=1.0)
+    original_price: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
     unit_price: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
     total_price: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
 

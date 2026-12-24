@@ -265,25 +265,23 @@ class CoordinateMapper:
         self,
         original_img: np.ndarray,
         bbox_in_processed: Tuple[int, int, int, int],
-        padding_ratio: float = 0.12,
+        padding_ratio: float = 0.20,
         upscale_factor: float = 2.0,
         sharpen: bool = True,
     ) -> Tuple[np.ndarray, Tuple[int, int, int, int]]:
-        """Cắt đúng vùng lỗi từ ảnh gốc độ phân giải cao, mở rộng lề và phóng to/làm nét cho Agentic Zoom."""
+        """Cắt đúng vùng lỗi từ ảnh gốc độ phân giải cao, phóng to 2x nếu cao < 120px rồi chạy LAB + CLAHE nhẹ."""
         orig_bbox = self.map_bbox_to_original(bbox_in_processed, padding_ratio=padding_ratio)
         x0, y0, x1, y1 = orig_bbox
         crop = original_img[y0:y1, x0:x1].copy()
 
         if CV2_AVAILABLE and crop.size > 0:
-            if upscale_factor > 1.0:
-                ch, cw = crop.shape[:2]
+            ch, cw = crop.shape[:2]
+            if upscale_factor > 1.0 and ch < 120:
                 new_w = max(16, int(round(cw * upscale_factor)))
                 new_h = max(16, int(round(ch * upscale_factor)))
                 crop = cv2.resize(crop, (new_w, new_h), interpolation=cv2.INTER_CUBIC)
             if sharpen:
-                # Khử nhiễu nhẹ + Unsharp Masking giữ nét chữ in nhiệt
-                blurred = cv2.GaussianBlur(crop, (0, 0), sigmaX=1.2)
-                crop = cv2.addWeighted(crop, 1.45, blurred, -0.45, 0)
+                crop = remove_shadow_and_glare(crop, clahe_clip_limit=1.5)
 
         return crop, orig_bbox
 
@@ -367,8 +365,8 @@ def detect_receipt_quad(img: np.ndarray) -> Optional[np.ndarray]:
     img_area = float(w * h)
     for cnt in sorted(contours, key=cv2.contourArea, reverse=True)[:3]:
         area = float(cv2.contourArea(cnt))
-        # Chỉ chỉnh phối cảnh khi tờ giấy nằm gọn rõ ràng trên nền (không quá nhỏ và không tràn sát khung)
-        if area < 0.15 * img_area or area > 0.85 * img_area:
+        # Chỉ chỉnh phối cảnh khi vùng hóa đơn chiếm >= 40% diện tích ảnh và không tràn sát khung
+        if area < 0.40 * img_area or area > 0.88 * img_area:
             continue
         peri = cv2.arcLength(cnt, True)
         # Dùng epsilon chặt hơn (0.02 * peri) để tránh approxPolyDP cắt chéo qua góc giấy hóa đơn
@@ -626,10 +624,16 @@ def estimate_and_dewarp_vertical(
 
 def remove_shadow_and_glare(
     img: np.ndarray,
-    clahe_clip_limit: float = 2.2,
+    clahe_clip_limit: float = 1.5,
     glare_percentile: float = 99.0,
 ) -> np.ndarray:
-    """Khử bóng đổ & lóa sáng không phá hủy nét chữ (Non-Destructive LAB Shadow/Glare Removal)."""
+    """Khử bóng đổ & làm rõ chữ mờ trên kênh sáng L của LAB (giữ nguyên ảnh màu/xám, cấm nhị phân hóa Otsu).
+
+    Chuỗi chuẩn Tầng 1:
+    1. Chia nền khử bóng: bg = GaussianBlur(L, (51, 51), 0) -> L_flat = divide(L, bg, scale=255)
+    2. CLAHE nhẹ: clipLimit=1.5, tileGridSize=(8, 8)
+    3. Unsharp Mask nhẹ: 1.25 * L_clahe - 0.25 * GaussianBlur(L_clahe, (0, 0), 1.5)
+    """
     if not CV2_AVAILABLE or img is None or img.size == 0:
         return img
 
@@ -645,40 +649,99 @@ def remove_shadow_and_glare(
     if min(h, w) < 32 or float(np.std(gray)) < 1.5:
         return img
 
-    # 1. Nén nhẹ vùng lóa sáng (specular glare) trên ngưỡng phân vị cao
-    hi = float(np.percentile(gray, glare_percentile))
-    if hi > 240.0:
-        gray_f = gray.astype(np.float32)
-        over = np.maximum(0.0, gray_f - 235.0)
-        gray = np.clip(gray_f - 0.35 * over, 0, 255).astype(np.uint8)
-
-    # 2. Ước lượng trường sáng bóng đổ đa thang và chia bù sáng mềm
-    ksize = 51
-    if min(h, w) > 500:
-        sw, sh = max(64, w // 4), max(64, h // 4)
-        small = cv2.resize(gray, (sw, sh), interpolation=cv2.INTER_AREA)
-        bg_small = cv2.GaussianBlur(
-            cv2.dilate(small, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (11, 11))),
-            (ksize, ksize),
-            0,
-        )
-        bg = cv2.resize(bg_small, (w, h), interpolation=cv2.INTER_CUBIC)
-    else:
-        bg = cv2.GaussianBlur(
-            cv2.dilate(gray, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9))),
-            (ksize, ksize),
-            0,
-        )
+    # 1. Chia nền khử bóng đổ (GaussianBlur 51x51)
+    bg = cv2.GaussianBlur(gray, (51, 51), 0)
     bg = np.clip(bg, 1, 255)
-    div = cv2.divide(gray, bg, scale=255)
+    l_flat = cv2.divide(gray, bg, scale=255)
 
-    # 3. CLAHE nhẹ bảo toàn 100% nét chữ in nhiệt mờ
-    clahe = cv2.createCLAHE(clipLimit=float(clahe_clip_limit), tileGridSize=(8, 8))
-    enhanced_l = clahe.apply(div)
+    # 2. CLAHE nhẹ (clipLimit=1.5, tileGridSize=(8, 8))
+    clahe = cv2.createCLAHE(clipLimit=float(min(clahe_clip_limit, 1.8)), tileGridSize=(8, 8))
+    l_clahe = clahe.apply(l_flat)
+
+    # 3. Unsharp Mask nhẹ (alpha=1.25, cấm > 1.3 để tránh viền nhiễu quanh số tiền)
+    l_blur = cv2.GaussianBlur(l_clahe, (0, 0), 1.5)
+    l_sharp = cv2.addWeighted(l_clahe, 1.25, l_blur, -0.25, 0)
 
     if is_color:
-        return cv2.cvtColor(cv2.merge((enhanced_l, a_chan, b_chan)), cv2.COLOR_LAB2BGR)
-    return enhanced_l
+        return cv2.cvtColor(cv2.merge((l_sharp, a_chan, b_chan)), cv2.COLOR_LAB2BGR)
+    return l_sharp
+
+
+def auto_orient_upright(img: np.ndarray) -> Tuple[np.ndarray, int]:
+    """Tự động dựng thẳng ảnh hóa đơn nằm ngang/ngược (0° / 90° / 180° / 270°) không phụ thuộc duy nhất vào EXIF.
+
+    - Ưu tiên kiểm tra Tesseract OSD (--psm 0) nếu khả dụng và độ tin cậy đủ cao.
+    - Fallback bằng phân tích phương sai hình chiếu ngang/dọc & tỷ lệ khung hình khi `width > height`.
+    Returns:
+        `(rotated_img, cw_degrees)` với `cw_degrees` thuộc `{0, 90, 180, 270}`.
+    """
+    if not CV2_AVAILABLE or img is None or img.size == 0:
+        return img, 0
+
+    h, w = img.shape[:2]
+    cw_deg = 0
+
+    # 1. Thử Tesseract OSD (--psm 0) trên ảnh thu gọn để phát hiện cả 90°/180°/270°
+    if w > h * 1.15 or min(h, w) >= 240:
+        try:
+            import re as _re
+            import pytesseract
+            from receipt_extraction.ocr.tesseract_ocr import resolve_tesseract_cmd
+
+            tess_path = resolve_tesseract_cmd()
+            if tess_path:
+                pytesseract.pytesseract.tesseract_cmd = str(tess_path)
+            scale = min(1.0, 900.0 / float(max(h, w)))
+            probe = cv2.resize(img, (max(64, int(w * scale)), max(64, int(h * scale)))) if scale < 1.0 else img
+            osd = pytesseract.image_to_osd(probe, config="--psm 0")
+            m_rot = _re.search(r"Rotate:\s*(\d+)", osd)
+            m_conf = _re.search(r"Orientation confidence:\s*([\d\.]+)", osd)
+            if m_rot and m_conf and float(m_conf.group(1)) >= 2.0:
+                deg = int(m_rot.group(1)) % 360
+                if deg in (90, 180, 270):
+                    cw_deg = deg
+        except Exception:
+            cw_deg = 0
+
+    # 2. Nếu OSD không kết luận được mà ảnh nằm ngang (width > height) hoặc dòng chữ chạy dọc -> dùng projection variance
+    if cw_deg == 0 and w > h:
+        gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) if len(img.shape) == 3 else img
+        edges = cv2.Sobel(gray, cv2.CV_32F, 1, 1, ksize=3)
+        abs_e = np.abs(edges)
+        row_var = float(np.var(np.mean(abs_e, axis=1)))
+        col_var = float(np.var(np.mean(abs_e, axis=0)))
+        if col_var > row_var * 1.15 or w > int(h * 1.2):
+            cw_deg = 90
+
+    if cw_deg == 90:
+        return cv2.rotate(img, cv2.ROTATE_90_CLOCKWISE), 90
+    if cw_deg == 180:
+        return cv2.rotate(img, cv2.ROTATE_180), 180
+    if cw_deg == 270:
+        return cv2.rotate(img, cv2.ROTATE_90_COUNTERCLOCKWISE), 270
+    return img, 0
+
+
+def prepare_global_vlm_image_bytes(img: np.ndarray, quality: int = 88) -> bytes:
+    """Tạo Bản 2 gửi Global VLM: max_side=1024 (hóa đơn dài h/w > 2.2 cho max_side=1280, w <= 640), JPEG quality=88."""
+    if not CV2_AVAILABLE or img is None or img.size == 0:
+        return b""
+    h, w = img.shape[:2]
+    aspect = float(h) / float(max(1, w))
+    if aspect > 2.2:
+        max_side = 1280
+        scale = min(1.0, float(max_side) / float(max(h, w)), 640.0 / float(max(1, w)))
+    else:
+        max_side = 1024
+        scale = min(1.0, float(max_side) / float(max(h, w)))
+    if scale < 1.0:
+        new_w = max(32, int(round(w * scale)))
+        new_h = max(32, int(round(h * scale)))
+        resized = cv2.resize(img, (new_w, new_h), interpolation=cv2.INTER_AREA)
+    else:
+        resized = img
+    ok, buf = cv2.imencode(".jpg", resized, [int(cv2.IMWRITE_JPEG_QUALITY), int(quality)])
+    return buf.tobytes() if ok else b""
 
 
 class WildReceiptEnhancer:
@@ -717,14 +780,17 @@ class WildReceiptEnhancer:
 
         img = orig_img.copy()
 
-        # 1. Xoay ngang 90° nếu hóa đơn chụp nằm ngang
+        # 1. Tự động dựng thẳng ảnh nằm ngang/ngược (0° / 90° / 180° / 270°)
         if self.options.enable_orientation:
-            cur_h, cur_w = img.shape[:2]
-            img, rot_deg = auto_orient_coarse_90(img)
-            if rot_deg == 90:
-                mapper.add_rotate_90_cw(cur_w, cur_h)
-                applied.append("orientation_90cw")
-                meta["orientation_rotated_deg"] = 90
+            img, rot_deg = auto_orient_upright(img)
+            if rot_deg in (90, 180, 270):
+                steps_90 = rot_deg // 90
+                rw_cur, rh_cur = orig_w, orig_h
+                for _ in range(steps_90):
+                    mapper.add_rotate_90_cw(rw_cur, rh_cur)
+                    rw_cur, rh_cur = rh_cur, rw_cur
+                applied.append(f"orientation_{rot_deg}cw")
+                meta["orientation_rotated_deg"] = rot_deg
 
         # 2. Chỉnh phối cảnh 4 điểm (Homography) hoặc cắt sát nền thừa an toàn cho hóa đơn dài/thẳng
         if self.options.enable_perspective:

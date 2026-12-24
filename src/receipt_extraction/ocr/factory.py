@@ -47,9 +47,9 @@ def get_ocr_engine(
     elif name == "tesseract":
         return TesseractOCREngine()
     elif name == "vietocr":
-        eng: BaseOCREngine = VietOCREngine()
+        eng: BaseOCREngine = VietOCREngine(allow_fallback=fallback_to_tesseract)
     elif name in ("paddleocr", "paddle_vietocr"):
-        eng = PaddleVietOCREngine()
+        eng = PaddleVietOCREngine(allow_fallback=fallback_to_tesseract)
     elif name in ("small_vlm", "vlm"):
         eng = SmallVLMOCREngine()
     elif name in ("paddleocr_vl", "paddleocr-vl", "paddleocr-vl-1.6"):

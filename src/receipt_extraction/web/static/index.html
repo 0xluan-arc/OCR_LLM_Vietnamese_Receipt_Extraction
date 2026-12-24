@@ -790,6 +790,17 @@
                 <span id="badge-cash-check" class="px-2.5 py-0.5 rounded-md text-[11px] font-medium border"></span>
             </div>
 
+            <!-- Explicit Fallback Warning Banner (only shown if allow_fallback=true triggered a fallback) -->
+            <div id="fallback-warning-banner" class="hidden rounded-xl border border-amber-400 bg-amber-50 px-4 py-2.5 flex items-start gap-2.5 text-xs text-amber-900">
+                <svg class="w-4 h-4 text-amber-600 mt-0.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/>
+                </svg>
+                <div class="flex-1">
+                    <strong class="font-semibold">Cảnh báo Fallback:</strong>
+                    <span id="fallback-warning-text"></span>
+                </div>
+            </div>
+
             <!-- Validation Status Banner -->
             <div id="status-alert-box" class="rounded-xl border border-slate-200 bg-white px-4 py-3 flex items-start gap-3">
                 <svg class="w-4 h-4 text-slate-400 mt-0.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
@@ -972,117 +983,60 @@
     </main>
 
     <!-- ====================================================================== -->
-    <!-- TAB 2: ĐỐI CHỨNG THỰC NGHIỆM & BIỂU ĐỒ KHOA HỌC (LIGHT ENTERPRISE)     -->
+    <!-- TAB 2: ĐỐI CHỨNG THỰC NGHIỆM (ĐỌC DỮ LIỆU THẬT TỪ /api/benchmarks)     -->
     <!-- ====================================================================== -->
-    <section id="view-benchmarks" class="hidden flex-1 max-w-[1680px] w-full mx-auto px-5 py-5 space-y-5">
-
-        <!-- Academic Benchmark Header -->
-        <div class="bg-white border border-slate-200 rounded-xl p-5 flex flex-wrap items-center justify-between gap-4">
+    <section id="view-benchmarks" class="hidden flex-1 max-w-[1600px] w-full mx-auto px-5 py-6 space-y-5">
+        <div class="flex flex-wrap items-end justify-between gap-4 pb-4 border-b border-slate-200">
             <div>
-                <h2 class="text-base font-bold text-slate-900 tracking-tight">Đối chứng Thực nghiệm &amp; Đánh giá Định lượng</h2>
-                <p class="text-xs text-slate-500 mt-1">
-                    So sánh trực tiếp thông số công bố từ 3 bài báo gốc (MC-OCR 2021, LMDX ACL 2024, Nested Learning NeurIPS 2025) với kết quả đo thực tế của dự án.
-                </p>
+                <h2 class="text-xl font-semibold text-slate-900 tracking-tight">Đối chứng thực nghiệm (Ablation Study)</h2>
+                <p id="bench-source-meta" class="text-xs text-slate-500 mt-1">Đang tải dữ liệu đo thực tế từ máy chủ...</p>
             </div>
-            <div class="flex flex-wrap items-center gap-2 text-[11px] font-mono">
-                <span class="px-2.5 py-1 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200">[PDF-VERIFIED] PDF gốc</span>
-                <span class="px-2.5 py-1 rounded-md bg-sky-50 text-sky-700 border border-sky-200">[IEEE-PUBLISHED] Kỷ yếu IEEE</span>
-                <span class="px-2.5 py-1 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200">[PROJECT-MEASURED] Đo thật 100%</span>
-            </div>
+            <button id="btn-reload-benchmarks" type="button" class="h-8 px-3 rounded-lg bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 text-xs font-medium transition">
+                Tải lại số liệu thật
+            </button>
         </div>
 
-        <!-- 5 Clean Metric Cards -->
-        <div class="grid grid-cols-2 md:grid-cols-5 gap-3.5">
-            <div class="bg-white border border-slate-200 rounded-xl p-4">
-                <div class="text-[11px] font-medium text-slate-500">Giảm lỗi OCR (CER ↓)</div>
-                <div class="text-2xl font-bold text-emerald-700 mt-1 num-clean">-59.34%</div>
-                <div class="text-[11px] text-slate-500 mt-0.5">93.99% &rarr; 38.22% (MT2)</div>
-            </div>
-            <div class="bg-white border border-slate-200 rounded-xl p-4">
-                <div class="text-[11px] font-medium text-slate-500">Tăng KIE Micro-F1 (↑)</div>
-                <div class="text-2xl font-bold text-emerald-700 mt-1 num-clean">+28.97 pp</div>
-                <div class="text-[11px] text-slate-500 mt-0.5">63.75% &rarr; 92.72% (0 Fine-tune)</div>
-            </div>
-            <div class="bg-white border border-slate-200 rounded-xl p-4">
-                <div class="text-[11px] font-medium text-slate-500">4 Trường tiền tệ</div>
-                <div class="text-2xl font-bold text-primary-700 mt-1 num-clean">100.00%</div>
-                <div class="text-[11px] text-slate-500 mt-0.5">Tạm tính, Giảm, VAT, Tổng</div>
-            </div>
-            <div class="bg-white border border-slate-200 rounded-xl p-4">
-                <div class="text-[11px] font-medium text-slate-500">Giảm MSE bộ nhớ CMS</div>
-                <div class="text-2xl font-bold text-indigo-700 mt-1 num-clean">-89.94%</div>
-                <div class="text-[11px] text-slate-500 mt-0.5">Hebbian 2.64 &rarr; Omega 0.266</div>
-            </div>
-            <div class="bg-white border border-slate-200 rounded-xl p-4">
-                <div class="text-[11px] font-medium text-slate-500">Tăng tốc Agentic VLM</div>
-                <div class="text-2xl font-bold text-slate-900 mt-1 num-clean">3.2&times;</div>
-                <div class="text-[11px] text-slate-500 mt-0.5">80.07s &rarr; 24.73s (100% EM)</div>
-            </div>
+        <!-- Empty State when no real ablation report exists -->
+        <div id="bench-empty-state" class="hidden bg-white border border-slate-200 rounded-xl p-10 text-center space-y-2">
+            <p id="bench-empty-msg" class="text-sm font-medium text-slate-700">Chưa có dữ liệu thực nghiệm. Vui lòng chạy <code>scripts/run_ablation.py</code> để tạo báo cáo.</p>
+            <p class="text-xs text-slate-500">Hệ thống chỉ hiển thị số liệu đo trực tiếp từ file kết quả thực nghiệm (không dùng dữ liệu mẫu gán cứng).</p>
         </div>
 
-        <!-- 2x2 Interactive Light-Mode Charts -->
-        <div class="grid grid-cols-1 xl:grid-cols-2 gap-5">
-            <!-- Chart 1 -->
-            <div class="bg-white border border-slate-200 rounded-xl p-5 flex flex-col gap-3">
-                <div class="flex items-start justify-between gap-2">
-                    <div>
-                        <h3 class="text-sm font-semibold text-slate-900">Biểu đồ 1: Hiệu năng Nhận dạng OCR (CER % ↓) vs. MC-OCR 2021</h3>
-                        <p class="text-[11px] text-slate-500 mt-0.5">Tỷ lệ lỗi ký tự (càng thấp càng chính xác) giữa tiền xử lý dự án và các hệ thống MC-OCR 2021.</p>
-                    </div>
-                    <a href="/api/charts/01_ocr_cer_vs_mcocr2021.png" download class="shrink-0 px-2.5 py-1 rounded-md bg-slate-50 hover:bg-slate-100 text-[11px] font-medium text-slate-700 border border-slate-200 transition">Tải PNG 300 DPI</a>
+        <!-- Real Data Container -->
+        <div id="bench-real-content" class="hidden space-y-5">
+            <div id="bench-kpi-grid" class="bg-white border border-slate-200 rounded-xl grid grid-cols-2 md:grid-cols-4 divide-y md:divide-y-0 md:divide-x divide-slate-200"></div>
+
+            <div class="grid grid-cols-1 xl:grid-cols-2 gap-5">
+                <div class="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
+                    <h3 class="text-xs font-semibold text-slate-700">Độ chính xác trích xuất (Field F1 &amp; Exact Match TOTAL_COST %)</h3>
+                    <div class="h-[290px] w-full"><canvas id="chart-bench-accuracy"></canvas></div>
                 </div>
-                <div class="h-[310px] w-full"><canvas id="chart-ocr-cer"></canvas></div>
-                <div class="text-[11px] text-slate-600 bg-slate-50 border border-slate-200/80 rounded-lg px-3 py-2 leading-relaxed">
-                    <strong class="text-indigo-700">[IEEE-PUBLISHED]</strong> Vu et al. (IEEE-RIVF 2021, DOI: <code>10.1109/RIVF51545.2021.9642077</code>) &amp; Pham et al. (IEEE-GTSD 2022, <b>Table II</b>, DOI: <code>10.1109/GTSD54989.2022.9989111</code>).
-                    <strong class="text-emerald-700">[PROJECT-MEASURED]</strong> <code>experiments/ocr_engine_benchmark_mt2.md</code> (N=20 ảnh di động).
+                <div class="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
+                    <h3 class="text-xs font-semibold text-slate-700">Độ trễ trung bình (s/ảnh) &amp; Tỷ lệ lỗi toán học / HITL (%)</h3>
+                    <div class="h-[290px] w-full"><canvas id="chart-bench-latency"></canvas></div>
                 </div>
             </div>
 
-            <!-- Chart 2 -->
-            <div class="bg-white border border-slate-200 rounded-xl p-5 flex flex-col gap-3">
-                <div class="flex items-start justify-between gap-2">
-                    <div>
-                        <h3 class="text-sm font-semibold text-slate-900">Biểu đồ 2: Trích xuất KIE (Micro-F1 % ↑) vs. LMDX (ACL 2024)</h3>
-                        <p class="text-[11px] text-slate-500 mt-0.5">Qwen2.5-1.5B cục bộ (0 fine-tune) tăng +28.97 pp F1; đối chiếu mốc PaLM 2-S trên tập CORD*.</p>
-                    </div>
-                    <a href="/api/charts/02_kie_f1_math_hallucination_vs_lmdx.png" download class="shrink-0 px-2.5 py-1 rounded-md bg-slate-50 hover:bg-slate-100 text-[11px] font-medium text-slate-700 border border-slate-200 transition">Tải PNG 300 DPI</a>
+            <div class="bg-white border border-slate-200 rounded-xl overflow-hidden">
+                <div class="px-5 py-3 border-b border-slate-200">
+                    <h3 class="text-xs font-semibold text-slate-700">Bảng tổng hợp kết quả thực nghiệm đo thật</h3>
                 </div>
-                <div class="h-[310px] w-full"><canvas id="chart-kie-f1"></canvas></div>
-                <div class="text-[11px] text-slate-600 bg-slate-50 border border-slate-200/80 rounded-lg px-3 py-2 leading-relaxed">
-                    <strong class="text-indigo-700">[PDF-VERIFIED]</strong> Perot et al. (Google Research, Findings of ACL 2024, <b>Table 3 tr.15146</b> &amp; <b>Sec 4.4 tr.15148</b>).
-                    <strong class="text-emerald-700">[PROJECT-MEASURED]</strong> <code>experiments/end_to_end_real_receipts_mt3_mt4.md</code> (*Khác tập dữ liệu CORD vs. VN).
-                </div>
-            </div>
-
-            <!-- Chart 3 -->
-            <div class="bg-white border border-slate-200 rounded-xl p-5 flex flex-col gap-3">
-                <div class="flex items-start justify-between gap-2">
-                    <div>
-                        <h3 class="text-sm font-semibold text-slate-900">Biểu đồ 3: Kiểm định LSS &amp; Lý thuyết Nested Learning (NeurIPS 2025)</h3>
-                        <p class="text-[11px] text-slate-500 mt-0.5">Giảm 4&times; lỗi toán học và 8&times; ảo giác nhờ kết hợp CMS (Delta/Omega) + kiểm định số học LSS.</p>
-                    </div>
-                    <a href="/api/charts/03_nested_learning_memory_and_m3.png" download class="shrink-0 px-2.5 py-1 rounded-md bg-slate-50 hover:bg-slate-100 text-[11px] font-medium text-slate-700 border border-slate-200 transition">Tải PNG 300 DPI</a>
-                </div>
-                <div class="h-[310px] w-full"><canvas id="chart-lss-nested"></canvas></div>
-                <div class="text-[11px] text-slate-600 bg-slate-50 border border-slate-200/80 rounded-lg px-3 py-2 leading-relaxed">
-                    <strong class="text-indigo-700">[PDF-VERIFIED]</strong> Behrouz et al. (NeurIPS 2025, <code>arXiv:2512.24695v1</code>, <b>Table 2 tr.37</b> &amp; <b>Table 6 tr.39</b>).
-                    <strong class="text-emerald-700">[PROJECT-MEASURED]</strong> <code>experiments/nested_learning_theoretical_proof.md</code> (MSE -89.94%; M3 giảm quên 50%&rarr;30%).
-                </div>
-            </div>
-
-            <!-- Chart 4 -->
-            <div class="bg-white border border-slate-200 rounded-xl p-5 flex flex-col gap-3">
-                <div class="flex items-start justify-between gap-2">
-                    <div>
-                        <h3 class="text-sm font-semibold text-slate-900">Biểu đồ 4: Thực nghiệm Agentic Self-Correcting VLM (qwen2.5vl:3b)</h3>
-                        <p class="text-[11px] text-slate-500 mt-0.5">Đo thực tế với ràng buộc <code>allow_fallback=False</code>: trước tối ưu (v1) vs. sau tối ưu Prompt + Zoom (v2).</p>
-                    </div>
-                    <a href="/api/charts/04_agentic_vlm_optimization_2026.png" download class="shrink-0 px-2.5 py-1 rounded-md bg-slate-50 hover:bg-slate-100 text-[11px] font-medium text-slate-700 border border-slate-200 transition">Tải PNG 300 DPI</a>
-                </div>
-                <div class="h-[310px] w-full"><canvas id="chart-agentic-vlm"></canvas></div>
-                <div class="text-[11px] text-slate-600 bg-slate-50 border border-slate-200/80 rounded-lg px-3 py-2 leading-relaxed">
-                    <strong class="text-emerald-700">[PROJECT-MEASURED]</strong> <code>experiments/ablation_vlm_real/</code> (v1) &amp; <code>experiments/ablation_vlm_real_v2/</code> (v2).
-                    Đạt 100% Exact Match <code>TOTAL_COST</code> và giảm độ trễ gấp 3.0&times;–3.2&times;.
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left text-xs border-collapse">
+                        <thead>
+                            <tr class="border-b border-slate-200 bg-slate-50 text-slate-500 text-[11px]">
+                                <th class="py-2.5 px-4">Cấu hình</th>
+                                <th class="py-2.5 px-4 text-right">Số mẫu</th>
+                                <th class="py-2.5 px-4 text-right">Field F1 (%)</th>
+                                <th class="py-2.5 px-4 text-right">EM TOTAL_COST (%)</th>
+                                <th class="py-2.5 px-4 text-right">Độ trễ TB (s)</th>
+                                <th class="py-2.5 px-4 text-right">Lỗi toán học (%)</th>
+                                <th class="py-2.5 px-4 text-right">HITL Rate (%)</th>
+                                <th class="py-2.5 px-4 text-right">Rollbacks</th>
+                            </tr>
+                        </thead>
+                        <tbody id="bench-table-body" class="divide-y divide-slate-100 num-clean"></tbody>
+                    </table>
                 </div>
             </div>
         </div>
@@ -1144,7 +1098,7 @@
                         ollamaWrap.title = llmInfo.message;
                     }
                     if (!llmInfo.connected) {
-                        showToast("⚠️ Ollama chưa chạy — VLM/LLM sẽ rơi về Tesseract + Regex. Hãy mở ứng dụng Ollama rồi tải lại trang!", "error");
+                        showToast("Ollama chưa chạy — chế độ LLM/VLM sẽ báo lỗi 503. Hãy bật `ollama serve` hoặc chọn Regex B1.", "error");
                     }
                     // Tự động nạp danh sách model thực tế đang có trên Ollama vào dropdown select-llm-model
                     const llmSel = document.getElementById("select-llm-model");
@@ -1159,6 +1113,33 @@
                             llmSel.appendChild(opt);
                         });
                     }
+                }
+                // Kiểm tra thực tế các model VLM đã tải trên Ollama qua /api/models/status -> disable model chưa tải
+                try {
+                    const resMod = await fetch("/api/models/status");
+                    if (resMod.ok) {
+                        const mSt = await resMod.json();
+                        const ocrSel = document.getElementById("select-ocr-engine");
+                        const vlmMap = mSt.vlm_options || {};
+                        if (ocrSel) {
+                            Array.from(ocrSel.options).forEach((opt) => {
+                                const info = vlmMap[opt.value];
+                                if (info) {
+                                    const baseLbl = opt.dataset.baseLabel || opt.textContent.replace(/\s*\(Chưa tải trên Ollama\)$/, "");
+                                    opt.dataset.baseLabel = baseLbl;
+                                    if (!info.available) {
+                                        opt.disabled = true;
+                                        opt.textContent = `${baseLbl} (Chưa tải trên Ollama)`;
+                                    } else {
+                                        opt.disabled = false;
+                                        opt.textContent = baseLbl;
+                                    }
+                                }
+                            });
+                        }
+                    }
+                } catch (mErr) {
+                    console.warn("Không kiểm tra được /api/models/status:", mErr);
                 }
                 await loadSampleOptions("synthetic_10");
             } catch (err) {
@@ -1187,6 +1168,8 @@
         }
 
         async function runExtraction(fileBlob, filename = "upload.jpg") {
+            // Reset image_hash ngay khi bắt đầu quét ảnh mới để không bao giờ dính hash của hóa đơn trước
+            window.currentImageHash = null;
             // Hiển thị ngay ảnh gốc bên dưới để thanh quét kiểu Banking chạy trực tiếp trên tờ hóa đơn
             const imgEl = document.getElementById("image-display");
             if (cleanImageSrc && imgEl) {
@@ -1235,12 +1218,25 @@
 
             // Đồng bộ trạng thái quét mới nhất sang window để phân hệ Sổ chi tiêu (expense_app.js) đọc trực tiếp
             window.currentExtractedData = data.receipt_data;
+            window.currentImageHash = data.image_hash || null;
             window.currentClassification = data.classification || null;
             window.lastExtractionValid = Boolean(data.is_valid);
             window.lastNeedsHumanReview = Boolean(data.needs_human_review);
-            window.currentOcrEngineUsed = data.actual_engine_used || (data.metadata && (data.metadata.actual_engine_used || data.metadata.ocr_engine)) || null;
+            window.currentOcrEngineUsed = data.actual_engine || data.actual_engine_used || (data.metadata && (data.metadata.actual_engine_used || data.metadata.ocr_engine)) || null;
             window.currentAgenticTrace = Array.isArray(data.agentic_trace) ? data.agentic_trace : null;
             window.currentRawOcrText = (data.ocr_lines || []).map(l => l.text).join("\n");
+
+            const fbBanner = document.getElementById("fallback-warning-banner");
+            const fbText = document.getElementById("fallback-warning-text");
+            if (fbBanner && fbText) {
+                if (data.fallback_used) {
+                    fbBanner.classList.remove("hidden");
+                    fbText.textContent = `Hệ thống đã fallback sang engine "${data.actual_engine || "unknown"}". Lý do: ${data.fallback_reason || "Model yêu cầu không khả dụng"}.`;
+                } else {
+                    fbBanner.classList.add("hidden");
+                    fbText.textContent = "";
+                }
+            }
 
             const imgEl = document.getElementById("image-display");
             const toggleBox = document.getElementById("toggle-bboxes").checked;
@@ -1285,6 +1281,13 @@
                 }
             }
 
+            const escapeHtml = (val) => String(val ?? "")
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;")
+                .replace(/'/g, "&#39;");
+
             const alertBox = document.getElementById("status-alert-box");
             const actionable = data.validation_issues.filter(i => i.severity === 'WARNING' || i.severity === 'ERROR');
 
@@ -1294,7 +1297,7 @@
                     <svg class="w-4 h-4 text-amber-600 mt-0.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
                     <div class="text-xs flex-1">
                         <h3 class="font-semibold text-amber-900">Cần kiểm duyệt thủ công (${actionable.length} cảnh báo)</h3>
-                        <p class="text-amber-800 mt-0.5">${actionable.map(i => i.message).join('; ')}</p>
+                        <p class="text-amber-800 mt-0.5">${actionable.map(i => escapeHtml(i.message)).join('; ')}</p>
                     </div>`;
             } else if (!data.is_valid) {
                 alertBox.className = "rounded-xl border border-rose-300 bg-rose-50/70 px-4 py-3 flex items-start gap-3";
@@ -1340,7 +1343,7 @@
 
             document.getElementById("ocr-lines-count").innerText = data.ocr_lines.length;
             const ocrPanel = document.getElementById("ocr-text-panel");
-            ocrPanel.innerHTML = data.ocr_lines.map((l, i) => `<div><span class="text-slate-400">#${i+1} [${Math.round(l.confidence*100)}%]</span> ${l.text}</div>`).join('');
+            ocrPanel.innerHTML = data.ocr_lines.map((l, i) => `<div><span class="text-slate-400">#${i+1} [${Math.round(l.confidence*100)}%]</span> ${escapeHtml(l.text)}</div>`).join('');
             rawOcrText = data.ocr_lines.map(l => l.text).join('\n');
 
             const actualEng = data.actual_engine_used || (data.metadata && data.metadata.actual_engine_used) || (data.metadata && data.metadata.ocr_engine);
@@ -1354,10 +1357,10 @@
             traceContainer.innerHTML = data.pipeline_trace.map(t => `
                 <div class="p-2.5 rounded-lg bg-slate-50 border border-slate-200/70 flex items-start justify-between gap-2">
                     <div>
-                        <span class="font-semibold text-slate-800">Bước ${t.step}: ${t.name}</span>
-                        <div class="text-slate-500 mt-0.5">${t.details}</div>
+                        <span class="font-semibold text-slate-800">Bước ${escapeHtml(t.step)}: ${escapeHtml(t.name)}</span>
+                        <div class="text-slate-500 mt-0.5">${escapeHtml(t.details)}</div>
                     </div>
-                    <span class="font-mono text-[11px] text-slate-500 shrink-0">${t.duration_ms} ms</span>
+                    <span class="font-mono text-[11px] text-slate-500 shrink-0">${escapeHtml(t.duration_ms)} ms</span>
                 </div>`).join('');
 
             const agenticCard = document.getElementById("agentic-trace-card");
@@ -1374,18 +1377,18 @@
                             : `<span class="px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200 font-mono text-[10px]">ROLLED BACK</span>`;
                         const fbBadge = step.used_fallback_region
                             ? `<span class="px-1.5 py-0.5 rounded bg-blue-50 text-primary-700 border border-blue-200 font-mono text-[10px]">Fallback 30% đáy</span>` : "";
-                        const cropHtml = step.crop_base64
-                            ? `<img src="${step.crop_base64}" alt="Zoom Crop" class="mt-2 max-h-28 rounded border border-slate-200 bg-white object-contain">` : "";
+                        const safeCrop = (typeof step.crop_base64 === "string" && step.crop_base64.startsWith("data:image/"))
+                            ? `<img src="${escapeHtml(step.crop_base64)}" alt="Zoom Crop" class="mt-2 max-h-28 rounded border border-slate-200 bg-white object-contain">` : "";
                         return `
                             <div class="p-3 rounded-lg bg-slate-50 border border-slate-200 space-y-1">
                                 <div class="flex flex-wrap items-center justify-between gap-2">
-                                    <span class="font-semibold text-slate-800">Lượt #${step.retry_step} &bull; ${step.anomaly_code} (${step.field_name || 'general'})</span>
+                                    <span class="font-semibold text-slate-800">Lượt #${escapeHtml(step.retry_step)} &bull; ${escapeHtml(step.anomaly_code)} (${escapeHtml(step.field_name || 'general')})</span>
                                     <div class="flex items-center gap-1.5">${fbBadge}${statusBadge}</div>
                                 </div>
-                                <div class="text-slate-600">${step.reason || ''}</div>
-                                <div class="font-mono text-[11px] text-slate-500">BBox gốc: [${(step.original_bbox || []).join(', ')}] &bull; Score: ${step.score_before} &rarr; ${step.score_after}</div>
-                                <div class="font-mono text-[11px] text-slate-800 bg-white px-2 py-1 rounded border border-slate-200">Re-OCR: ${step.zoom_ocr_text || '(trống)'}</div>
-                                ${cropHtml}
+                                <div class="text-slate-600">${escapeHtml(step.reason || '')}</div>
+                                <div class="font-mono text-[11px] text-slate-500">BBox gốc: [${escapeHtml((step.original_bbox || []).join(', '))}] &bull; Score: ${escapeHtml(step.score_before)} &rarr; ${escapeHtml(step.score_after)}</div>
+                                <div class="font-mono text-[11px] text-slate-800 bg-white px-2 py-1 rounded border border-slate-200">Re-OCR: ${escapeHtml(step.zoom_ocr_text || '(trống)')}</div>
+                                ${safeCrop}
                             </div>`;
                     }).join('');
                 } else {
@@ -1422,9 +1425,10 @@
                 const matchHtml = lineMatched
                     ? `<span class="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-semibold">✓ Khớp</span>`
                     : `<span class="px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200 text-[10px] font-semibold" title="SL × Đơn giá = ${formatVND(expectedLine)}">⚠ Lệch</span>`;
+                const escItemName = String(item.item_name ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
                 tr.innerHTML = `
                     <td class="py-2 px-2.5 text-center text-slate-400">${idx + 1}</td>
-                    <td class="py-2 px-2.5"><input type="text" class="item-name bg-transparent border-b border-transparent hover:border-slate-300 focus:border-primary-600 text-slate-900 w-full outline-none" value="${item.item_name || ''}"></td>
+                    <td class="py-2 px-2.5"><input type="text" class="item-name bg-transparent border-b border-transparent hover:border-slate-300 focus:border-primary-600 text-slate-900 w-full outline-none" value="${escItemName}"></td>
                     <td class="py-2 px-2.5 text-center"><input type="number" step="0.5" class="item-qty bg-transparent border-b border-transparent hover:border-slate-300 focus:border-primary-600 text-center text-slate-900 w-12 outline-none num-clean" value="${item.quantity || 1.0}"></td>
                     <td class="py-2 px-2.5 text-right text-[11px] num-clean item-orig" data-orig="${orig ?? ''}">${origHtml}</td>
                     <td class="py-2 px-2.5 text-right"><input type="number" step="100" class="item-unit bg-transparent border-b border-transparent hover:border-slate-300 focus:border-primary-600 text-right text-slate-900 w-20 outline-none num-clean" value="${item.unit_price || 0}"></td>
@@ -1711,6 +1715,7 @@
                     success: apiData.success,
                     receipt_data: rd,
                     classification: apiData.classification || null,
+                    image_hash: apiData.image_hash || null,
                     is_valid: !!apiData.is_valid,
                     needs_human_review: !!apiData.needs_human_review,
                     validation_issues: apiData.validation_issues || [],
@@ -1754,19 +1759,20 @@
                 return;
             }
 
+            const escHist = (v) => String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
             container.innerHTML = list.map((item, idx) => {
                 const rd = (item.payload && item.payload.receipt_data) || {};
-                const seller = rd.seller_name || item.filename || "Hóa đơn bán lẻ";
+                const seller = escHist(rd.seller_name || item.filename || "Hóa đơn bán lẻ");
                 const itemCount = Array.isArray(rd.items) ? rd.items.length : 0;
                 const totalStr = formatVND(rd.total_cost);
                 const isOk = item.payload && item.payload.is_valid && !item.payload.needs_human_review;
                 const statusPill = isOk
                     ? `<span class="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-medium">Hợp lệ</span>`
                     : `<span class="px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200 text-[10px] font-medium">Cần duyệt</span>`;
-                const thumbHtml = item.thumbnail
-                    ? `<img src="${item.thumbnail}" alt="Thumb" class="w-9 h-11 object-cover rounded border border-slate-200 shrink-0 bg-white">`
+                const thumbHtml = (typeof item.thumbnail === "string" && item.thumbnail.startsWith("data:image/"))
+                    ? `<img src="${escHist(item.thumbnail)}" alt="Thumb" class="w-9 h-11 object-cover rounded border border-slate-200 shrink-0 bg-white">`
                     : `<div class="w-9 h-11 rounded border border-slate-200 bg-slate-100 flex items-center justify-center text-slate-400 text-[10px] shrink-0">IMG</div>`;
-                const dateMeta = rd.timestamp ? ` &bull; ${rd.timestamp}` : "";
+                const dateMeta = rd.timestamp ? ` &bull; ${escHist(rd.timestamp)}` : "";
                 return `
                     <div class="history-entry p-2 rounded-lg bg-slate-50 hover:bg-blue-50/60 border border-slate-200/80 hover:border-primary-600/40 flex items-center justify-between gap-2.5 cursor-pointer transition" data-history-idx="${idx}" title="Nhấn để mở lại kết quả hóa đơn này">
                         <div class="flex items-center gap-2.5 min-w-0">
@@ -1777,13 +1783,13 @@
                                     ${statusPill}
                                 </div>
                                 <div class="text-[11px] text-slate-500 truncate mt-0.5">
-                                    ${item.scanned_at} &bull; ${itemCount} món${dateMeta}
+                                    ${escHist(item.scanned_at)} &bull; ${itemCount} món${dateMeta}
                                 </div>
                             </div>
                         </div>
                         <div class="text-right shrink-0">
                             <div class="font-bold text-primary-700 num-clean">${totalStr}</div>
-                            <div class="text-[10px] text-slate-400 truncate max-w-[110px]">${item.filename}</div>
+                            <div class="text-[10px] text-slate-400 truncate max-w-[110px]">${escHist(item.filename)}</div>
                         </div>
                     </div>`;
             }).join("");
@@ -1797,6 +1803,7 @@
                         cleanImageSrc = picked.thumbnail || "";
                         currentUploadedBlob = null;
                         currentUploadedName = picked.filename || "history.jpg";
+                        window.currentImageHash = picked.payload.image_hash || null;
                         renderExtractionResults(picked.payload);
                         showToast(`Đã mở lại hóa đơn: ${(picked.payload.receipt_data && picked.payload.receipt_data.seller_name) || picked.filename}`, "info");
                     }
@@ -1889,8 +1896,9 @@
             }
         });
 
-        // TAB SWITCHING & LIGHT-MODE SCIENTIFIC CHARTS
-        let benchmarkChartsInitialized = false;
+        // TAB SWITCHING & REAL BENCHMARKS FROM /api/benchmarks
+        let benchAccChart = null;
+        let benchLatChart = null;
 
         function switchMainTab(target) {
             const studioView = document.getElementById("view-studio");
@@ -1900,135 +1908,144 @@
             if (target === "benchmarks") {
                 studioView.classList.add("hidden");
                 benchView.classList.remove("hidden");
-                btnBench.className = "tab-active h-full inline-flex items-center gap-2 px-1 transition";
-                btnStudio.className = "tab-inactive h-full inline-flex items-center gap-2 px-1 transition";
-                if (!benchmarkChartsInitialized) {
-                    initBenchmarkCharts();
-                    benchmarkChartsInitialized = true;
-                }
+                btnBench.className = "tab-active h-full inline-flex items-center gap-2 px-3 whitespace-nowrap shrink-0 transition";
+                btnStudio.className = "tab-inactive h-full inline-flex items-center gap-2 px-3 whitespace-nowrap shrink-0 transition";
+                loadRealBenchmarks();
             } else {
                 benchView.classList.add("hidden");
                 studioView.classList.remove("hidden");
-                btnStudio.className = "tab-active h-full inline-flex items-center gap-2 px-1 transition";
-                btnBench.className = "tab-inactive h-full inline-flex items-center gap-2 px-1 transition";
+                btnStudio.className = "tab-active h-full inline-flex items-center gap-2 px-3 whitespace-nowrap shrink-0 transition";
+                btnBench.className = "tab-inactive h-full inline-flex items-center gap-2 px-3 whitespace-nowrap shrink-0 transition";
             }
         }
 
-        function initBenchmarkCharts() {
-            if (typeof Chart === "undefined") return;
-            Chart.defaults.color = "#334155";
-            Chart.defaults.font.family = "'Inter', sans-serif";
-            const gridColor = "#e2e8f0";
-
-            new Chart(document.getElementById("chart-ocr-cer"), {
-                type: "bar",
-                data: {
-                    labels: [
-                        "Dự án (15/20 ảnh thường)",
-                        "YOLOv5+TrOCR [MC-OCR Top 1]",
-                        "Paddle+PICK [MC-OCR Top 2]",
-                        "U²-Net+GNN [Pham et al.]",
-                        "Faster R-CNN [Baseline BTC]",
-                        "Paddle+VietOCR+Prep (Dự án)",
-                        "CRAFT+Rule [MC-OCR]",
-                        "Tesseract+Prep (Dự án)",
-                        "Tesseract Raw (Gốc nội bộ)"
-                    ],
-                    datasets: [{
-                        label: "CER (%)",
-                        data: [18.79, 22.00, 23.00, 25.00, 32.19, 38.22, 39.00, 50.91, 93.99],
-                        backgroundColor: ["#047857", "#4f46e5", "#4f46e5", "#4f46e5", "#818cf8", "#10b981", "#818cf8", "#0ea5e9", "#f43f5e"],
-                        borderRadius: 6,
-                        barPercentage: 0.7
-                    }]
-                },
-                options: {
-                    indexAxis: "y",
-                    responsive: true,
-                    maintainAspectRatio: false,
-                    plugins: { legend: { display: false }, tooltip: { callbacks: { label: (ctx) => ` CER: ${ctx.parsed.x.toFixed(2)}%` } } },
-                    scales: {
-                        x: { max: 105, grid: { color: gridColor }, title: { display: true, text: "CER (%) ↓", color: "#64748b" } },
-                        y: { grid: { display: false }, ticks: { font: { size: 11 } } }
-                    }
+        async function loadRealBenchmarks() {
+            const metaEl = document.getElementById("bench-source-meta");
+            const emptyEl = document.getElementById("bench-empty-state");
+            const emptyMsgEl = document.getElementById("bench-empty-msg");
+            const realEl = document.getElementById("bench-real-content");
+            try {
+                const resp = await fetch("/api/benchmarks");
+                const payload = await resp.json();
+                if (!resp.ok || !payload.available || !Array.isArray(payload.rows) || payload.rows.length === 0) {
+                    realEl?.classList.add("hidden");
+                    emptyEl?.classList.remove("hidden");
+                    if (emptyMsgEl && payload.message) emptyMsgEl.textContent = payload.message;
+                    if (metaEl) metaEl.textContent = "Chưa có tệp kết quả từ scripts/run_ablation.py.";
+                    return;
                 }
-            });
-
-            new Chart(document.getElementById("chart-kie-f1"), {
-                type: "bar",
-                data: {
-                    labels: [
-                        "Full Nested-KIE (Dự án 1.5B)",
-                        "LMDX PaLM 2-S 10-ICL [ACL'24]*",
-                        "LLM+CMS+LSS (Dự án 1.5B)",
-                        "LMDX PaLM 2-S 10-FT [ACL'24]*",
-                        "Regex B1 (Gốc nội bộ)",
-                        "LLM+CMS (Dự án 1.5B)",
-                        "LMDX PaLM 2-S 0-shot [ACL'24]*",
-                        "LLM Zero-shot (Gốc nội bộ)"
-                    ],
-                    datasets: [{
-                        label: "Micro-F1 (%)",
-                        data: [92.72, 90.33, 90.31, 90.02, 87.61, 72.85, 66.95, 63.75],
-                        backgroundColor: ["#047857", "#4f46e5", "#10b981", "#4f46e5", "#64748b", "#0ea5e9", "#818cf8", "#cbd5e1"],
-                        borderRadius: 6,
-                        barPercentage: 0.7
-                    }]
-                },
-                options: {
-                    indexAxis: "y",
-                    responsive: true,
-                    maintainAspectRatio: false,
-                    plugins: { legend: { display: false }, tooltip: { callbacks: { label: (ctx) => ` Micro-F1: ${ctx.parsed.x.toFixed(2)}%` } } },
-                    scales: {
-                        x: { min: 40, max: 100, grid: { color: gridColor }, title: { display: true, text: "Micro-F1 (%) ↑", color: "#64748b" } },
-                        y: { grid: { display: false }, ticks: { font: { size: 11 } } }
-                    }
+                emptyEl?.classList.add("hidden");
+                realEl?.classList.remove("hidden");
+                if (metaEl) {
+                    metaEl.textContent = `Nguồn đo thật: ${payload.source_file} | Ngày chạy: ${payload.generated_at} | Số mẫu: ${payload.num_samples}`;
                 }
-            });
 
-            new Chart(document.getElementById("chart-lss-nested"), {
-                type: "bar",
-                data: {
-                    labels: ["LLM Zero-shot (Gốc)", "LLM + CMS (Tắt LSS)", "LLM + CMS + LSS", "Full Nested-KIE"],
-                    datasets: [
-                        { label: "Lỗi Toán học (%)", data: [80.0, 50.0, 25.0, 20.0], backgroundColor: "#f59e0b", borderRadius: 6 },
-                        { label: "Tỷ lệ Ảo giác (%)", data: [11.98, 5.29, 2.86, 1.44], backgroundColor: "#f43f5e", borderRadius: 6 }
-                    ]
-                },
-                options: {
-                    responsive: true,
-                    maintainAspectRatio: false,
-                    plugins: { legend: { position: "top", labels: { boxWidth: 12, font: { size: 11 } } } },
-                    scales: {
-                        y: { beginAtZero: true, max: 90, grid: { color: gridColor }, title: { display: true, text: "Tỷ lệ lỗi (%) ↓", color: "#64748b" } },
-                        x: { grid: { display: false }, ticks: { font: { size: 11 } } }
-                    }
+                const rows = payload.rows;
+                const bestF1 = Math.max(...rows.map(r => Number(r.field_f1_pct || 0)));
+                const bestEM = Math.max(...rows.map(r => Number(r.exact_match_total_cost_pct || 0)));
+                const minLat = Math.min(...rows.map(r => Number(r.mean_latency_sec || 0)));
+                const kpiGrid = document.getElementById("bench-kpi-grid");
+                if (kpiGrid) {
+                    kpiGrid.innerHTML = "";
+                    [
+                        ["Số cấu hình đối chứng", String(rows.length)],
+                        ["Field F1 cao nhất", `${bestF1.toFixed(2)}%`],
+                        ["EM TOTAL_COST cao nhất", `${bestEM.toFixed(2)}%`],
+                        ["Độ trễ thấp nhất", `${minLat.toFixed(3)} s`],
+                    ].forEach(([lbl, val]) => {
+                        const cell = document.createElement("div");
+                        cell.className = "px-5 py-4";
+                        const t1 = document.createElement("div");
+                        t1.className = "text-[11px] font-medium text-slate-500";
+                        t1.textContent = lbl;
+                        const t2 = document.createElement("div");
+                        t2.className = "text-2xl font-semibold text-slate-900 mt-1 num-clean";
+                        t2.textContent = val;
+                        cell.appendChild(t1);
+                        cell.appendChild(t2);
+                        kpiGrid.appendChild(cell);
+                    });
                 }
-            });
 
-            new Chart(document.getElementById("chart-agentic-vlm"), {
-                type: "bar",
-                data: {
-                    labels: ["Baseline (Tess)", "Wild+VLM (v1)", "Agentic (v1)", "Wild+VLM (v2)", "Agentic (v2)"],
-                    datasets: [
-                        { label: "Exact Match TOTAL_COST (%)", data: [100, 40, 60, 100, 100], backgroundColor: "#10b981", borderRadius: 6, yAxisID: "y" },
-                        { label: "Độ trễ TB (giây/ảnh)", data: [2.60, 52.78, 80.07, 17.76, 24.73], backgroundColor: "#2563eb", borderRadius: 6, yAxisID: "y1" }
-                    ]
-                },
-                options: {
-                    responsive: true,
-                    maintainAspectRatio: false,
-                    plugins: { legend: { position: "top", labels: { boxWidth: 12, font: { size: 11 } } } },
-                    scales: {
-                        y: { beginAtZero: true, max: 110, position: "left", grid: { color: gridColor }, title: { display: true, text: "Exact Match (%) ↑", color: "#059669" } },
-                        y1: { beginAtZero: true, max: 90, position: "right", grid: { drawOnChartArea: false }, title: { display: true, text: "Latency (s) ↓", color: "#2563eb" } },
-                        x: { grid: { display: false }, ticks: { font: { size: 11 } } }
-                    }
+                const tbody = document.getElementById("bench-table-body");
+                if (tbody) {
+                    tbody.innerHTML = "";
+                    rows.forEach((r) => {
+                        const tr = document.createElement("tr");
+                        [
+                            [r.config, "py-2.5 px-4 font-semibold text-slate-800"],
+                            [String(r.num_samples), "py-2.5 px-4 text-right"],
+                            [`${Number(r.field_f1_pct).toFixed(2)}%`, "py-2.5 px-4 text-right"],
+                            [`${Number(r.exact_match_total_cost_pct).toFixed(2)}%`, "py-2.5 px-4 text-right"],
+                            [`${Number(r.mean_latency_sec).toFixed(3)}s`, "py-2.5 px-4 text-right"],
+                            [`${Number(r.math_error_rate_pct).toFixed(2)}%`, "py-2.5 px-4 text-right"],
+                            [`${Number(r.hitl_rate_pct).toFixed(2)}%`, "py-2.5 px-4 text-right"],
+                            [String(r.rollback_count ?? 0), "py-2.5 px-4 text-right"],
+                        ].forEach(([txt, cls]) => {
+                            const td = document.createElement("td");
+                            td.className = cls;
+                            td.textContent = txt;
+                            tr.appendChild(td);
+                        });
+                        tbody.appendChild(tr);
+                    });
                 }
-            });
+
+                if (typeof Chart !== "undefined") {
+                    const labels = rows.map(r => r.config);
+                    const isDark = document.body.classList.contains("dark-mode");
+                    const gridColor = isDark ? "#334155" : "#e2e8f0";
+                    const tickColor = isDark ? "#94a3b8" : "#475569";
+
+                    if (benchAccChart) benchAccChart.destroy();
+                    benchAccChart = new Chart(document.getElementById("chart-bench-accuracy"), {
+                        type: "bar",
+                        data: {
+                            labels,
+                            datasets: [
+                                { label: "Field F1 (%)", data: rows.map(r => r.field_f1_pct), backgroundColor: "#2563eb", borderRadius: 6 },
+                                { label: "EM TOTAL_COST (%)", data: rows.map(r => r.exact_match_total_cost_pct), backgroundColor: "#10b981", borderRadius: 6 },
+                            ],
+                        },
+                        options: {
+                            responsive: true,
+                            maintainAspectRatio: false,
+                            scales: {
+                                y: { beginAtZero: true, max: 105, grid: { color: gridColor }, ticks: { color: tickColor } },
+                                x: { grid: { display: false }, ticks: { color: tickColor } },
+                            },
+                        },
+                    });
+
+                    if (benchLatChart) benchLatChart.destroy();
+                    benchLatChart = new Chart(document.getElementById("chart-bench-latency"), {
+                        type: "bar",
+                        data: {
+                            labels,
+                            datasets: [
+                                { label: "Độ trễ TB (s)", data: rows.map(r => r.mean_latency_sec), backgroundColor: "#6366f1", borderRadius: 6 },
+                                { label: "Lỗi toán học (%)", data: rows.map(r => r.math_error_rate_pct), backgroundColor: "#f59e0b", borderRadius: 6 },
+                                { label: "HITL Rate (%)", data: rows.map(r => r.hitl_rate_pct), backgroundColor: "#f43f5e", borderRadius: 6 },
+                            ],
+                        },
+                        options: {
+                            responsive: true,
+                            maintainAspectRatio: false,
+                            scales: {
+                                y: { beginAtZero: true, grid: { color: gridColor }, ticks: { color: tickColor } },
+                                x: { grid: { display: false }, ticks: { color: tickColor } },
+                            },
+                        },
+                    });
+                }
+            } catch (err) {
+                realEl?.classList.add("hidden");
+                emptyEl?.classList.remove("hidden");
+                if (emptyMsgEl) emptyMsgEl.textContent = `Lỗi tải dữ liệu thực nghiệm: ${err.message}`;
+            }
         }
 
+        document.getElementById("btn-reload-benchmarks")?.addEventListener("click", loadRealBenchmarks);
         document.getElementById("tab-btn-studio").addEventListener("click", () => switchMainTab("studio"));
         document.getElementById("tab-btn-benchmarks").addEventListener("click", () => switchMainTab("benchmarks"));
         window.addEventListener("DOMContentLoaded", initSystem);
@@ -2316,17 +2333,42 @@
                         <button id="auth-toggle-mode-link" type="button" class="auth-link ml-1">Đăng ký ngay</button>
                     </div>
                 </div>
-
-                <!-- Subtle Demo Hint Below Card -->
-                <div class="mt-4 text-center">
-                    <button id="btn-fill-admin-demo" type="button" class="auth-muted text-[11px] hover:text-blue-600 transition">
-                        Dùng thử tài khoản quản trị (admin / Admin@123456)
-                    </button>
-                </div>
             </div>
 
             <div class="text-center text-[11px] text-gray-400">
                 VietReceipt &copy; 2026
+            </div>
+        </div>
+    </div>
+
+    <!-- ADMIN HITL REVIEW MODAL (CHỈNH SỬA & DUYỆT / TỪ CHỐI HÓA ĐƠN) -->
+    <div id="hitl-review-modal" class="hidden fixed inset-0 z-[55] flex items-center justify-center p-4 bg-slate-900/55 backdrop-blur-sm">
+        <div class="confirm-card w-full max-w-md rounded-2xl p-6 space-y-4">
+            <div class="flex items-start justify-between gap-3">
+                <div>
+                    <h3 id="hitl-modal-title" class="text-sm font-bold text-slate-900">Kiểm duyệt hóa đơn HITL</h3>
+                    <p id="hitl-modal-meta" class="text-xs text-slate-500 mt-0.5">Đối soát & hiệu chỉnh trước khi phê duyệt</p>
+                </div>
+                <button id="hitl-modal-close" type="button" class="text-slate-400 hover:text-slate-600 text-lg leading-none px-1">&times;</button>
+            </div>
+            <div class="space-y-3">
+                <div>
+                    <label for="hitl-edit-seller" class="block text-xs font-semibold text-slate-700 mb-1">Tên cửa hàng / Nhà bán hàng</label>
+                    <input id="hitl-edit-seller" type="text" class="w-full h-9 px-3 rounded-lg border border-slate-300 text-xs text-slate-900 focus:outline-none focus:border-primary-600">
+                </div>
+                <div>
+                    <label for="hitl-edit-total" class="block text-xs font-semibold text-slate-700 mb-1">Tổng tiền thanh toán (VNĐ)</label>
+                    <input id="hitl-edit-total" type="number" min="0" step="100" class="w-full h-9 px-3 rounded-lg border border-slate-300 text-xs font-mono text-slate-900 focus:outline-none focus:border-primary-600">
+                </div>
+                <div>
+                    <label for="hitl-edit-note" class="block text-xs font-semibold text-slate-700 mb-1">Ghi chú kiểm duyệt (lưu vào Audit Log)</label>
+                    <textarea id="hitl-edit-note" rows="2" placeholder="Ví dụ: Đã đối chiếu ảnh gốc, sửa tổng tiền đúng theo phiếu POS" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs text-slate-900 focus:outline-none focus:border-primary-600"></textarea>
+                </div>
+            </div>
+            <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-200">
+                <button id="hitl-btn-cancel" type="button" class="confirm-cancel-btn h-9 px-3.5 rounded-lg bg-white hover:bg-slate-50 border border-slate-300 text-xs font-semibold text-slate-700 transition">Đóng</button>
+                <button id="hitl-btn-reject" type="button" class="h-9 px-3.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-xs font-semibold text-white shadow-sm transition">Từ chối</button>
+                <button id="hitl-btn-approve" type="button" class="h-9 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-xs font-semibold text-white shadow-sm transition">Phê duyệt & Lưu</button>
             </div>
         </div>
     </div>

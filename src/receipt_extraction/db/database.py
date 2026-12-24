@@ -8,6 +8,7 @@ Nguyên tắc bắt buộc:
 
 from __future__ import annotations
 
+import logging
 import os
 from typing import Generator, Optional
 from urllib.parse import quote_plus
@@ -15,6 +16,8 @@ from urllib.parse import quote_plus
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
+
+logger = logging.getLogger(__name__)
 
 
 class Base(DeclarativeBase):
@@ -40,8 +43,8 @@ def _detect_sqlserver_odbc_driver() -> str:
         ):
             if candidate in installed:
                 return candidate
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.warning("Không thể dò danh sách ODBC Driver SQL Server tự động: %s", exc)
     return "ODBC Driver 17 for SQL Server"
 
 

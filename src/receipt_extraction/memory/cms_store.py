@@ -23,6 +23,9 @@ Cung cấp cơ chế lưu trữ và truy xuất ký ức phân cấp:
 from __future__ import annotations
 
 import hashlib
+import logging
+
+logger = logging.getLogger(__name__)
 import json
 import math
 import re
@@ -423,6 +426,8 @@ class ContinuumMemoryStore:
         self._ngram_cache: Dict[str, Counter] = {}
         self._key_vec_cache: Dict[str, np.ndarray] = {}
         self._val_vec_cache: Dict[str, np.ndarray] = {}
+        import threading
+        self._io_lock = threading.RLock()
 
         if auto_init:
             self.load()
@@ -482,7 +487,8 @@ class ContinuumMemoryStore:
                 )
                 self.episodes.append(ep)
                 self._register_episode_in_memory(ep)
-            except Exception:
+            except Exception as exc:
+                logger.warning("Bỏ qua file mẫu CMS không hợp lệ '%s': %s", jf.name, exc)
                 continue
 
     def _init_seed_episodes(self) -> None:
@@ -542,11 +548,22 @@ class ContinuumMemoryStore:
             self._register_episode_in_memory(ep)
 
     def persist(self) -> None:
-        """Ghi toàn bộ episode xuống file JSONL bền vững."""
-        self.memory_bank_path.parent.mkdir(parents=True, exist_ok=True)
-        with self.memory_bank_path.open("w", encoding="utf-8") as f:
-            for ep in self.episodes:
-                f.write(json.dumps(ep.to_dict(), ensure_ascii=False) + "\n")
+        """Ghi toàn bộ episode xuống file JSONL bền vững bằng ghi nguyên tử (.tmp + os.replace)."""
+        import os
+        import uuid
+
+        with self._io_lock:
+            self.memory_bank_path.parent.mkdir(parents=True, exist_ok=True)
+            tmp_path = self.memory_bank_path.parent / f".{self.memory_bank_path.name}.{uuid.uuid4().hex[:8]}.tmp"
+            try:
+                with tmp_path.open("w", encoding="utf-8") as f:
+                    for ep in self.episodes:
+                        f.write(json.dumps(ep.to_dict(), ensure_ascii=False) + "\n")
+                os.replace(tmp_path, self.memory_bank_path)
+            except OSError:
+                if tmp_path.exists():
+                    tmp_path.unlink(missing_ok=True)
+                raise
 
     def add_verified_episode(
         self,
@@ -557,22 +574,19 @@ class ContinuumMemoryStore:
         source: str = "user_verified",
     ) -> MemoryEpisode:
         """Thêm một episode đã được kiểm chứng (C^(1)=1) và cập nhật Ma trận Bộ nhớ Delta Rule."""
-        ep_id = episode_id or f"ep_{len(self.episodes) + 1:04d}"
-        ep = MemoryEpisode(
-            episode_id=ep_id,
-            ocr_text=ocr_text,
-            receipt_data=receipt_data,
-            layout_text=layout_text,
-            source=source,
-        )
-        self.episodes.append(ep)
-        self._register_episode_in_memory(ep)
-
-        self.memory_bank_path.parent.mkdir(parents=True, exist_ok=True)
-        with self.memory_bank_path.open("a", encoding="utf-8") as f:
-            f.write(json.dumps(ep.to_dict(), ensure_ascii=False) + "\n")
-
-        return ep
+        with self._io_lock:
+            ep_id = episode_id or f"ep_{len(self.episodes) + 1:04d}"
+            ep = MemoryEpisode(
+                episode_id=ep_id,
+                ocr_text=ocr_text,
+                receipt_data=receipt_data,
+                layout_text=layout_text,
+                source=source,
+            )
+            self.episodes.append(ep)
+            self._register_episode_in_memory(ep)
+            self.persist()
+            return ep
 
     def retrieve_similar_examples(
         self,

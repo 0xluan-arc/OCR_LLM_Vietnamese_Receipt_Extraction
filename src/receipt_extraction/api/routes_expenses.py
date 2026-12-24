@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import logging
 import re
 from datetime import date, datetime
 from typing import Any, Dict, List, Optional
@@ -19,14 +20,17 @@ from receipt_extraction.db.database import get_db
 from receipt_extraction.db.models import Budget, Category, Expense, ExpenseItem, User
 from receipt_extraction.db.seed import map_domain_to_category_code
 
+logger = logging.getLogger(__name__)
+
 router = APIRouter(prefix="/api", tags=["Expenses & Budgets"])
 
 
 class ExpenseItemIn(BaseModel):
     item_name: str = Field(..., min_length=1, max_length=255)
     quantity: float = Field(default=1.0, gt=0)
-    unit_price: Optional[int] = None
-    total_price: Optional[int] = None
+    original_price: Optional[int] = Field(default=None, ge=0)
+    unit_price: Optional[int] = Field(default=None, ge=0)
+    total_price: Optional[int] = Field(default=None, ge=0)
 
 
 class ExpenseCreateRequest(BaseModel):
@@ -37,10 +41,14 @@ class ExpenseCreateRequest(BaseModel):
     invoice_number: Optional[str] = None
     expense_date: Optional[str] = None  # YYYY-MM-DD hoặc DD/MM/YYYY
     receipt_timestamp_raw: Optional[str] = None
-    subtotal: Optional[int] = None
-    discount: int = 0
-    vat_amount: int = 0
+    subtotal: Optional[int] = Field(default=None, ge=0)
+    discount: int = Field(default=0, ge=0)
+    vat_amount: int = Field(default=0, ge=0)
     total_cost: int = Field(..., ge=0)
+    cash_received: Optional[int] = Field(default=None, ge=0)
+    change_returned: Optional[int] = Field(default=None, ge=0)
+    image_hash: Optional[str] = Field(default=None, max_length=64)
+    allow_duplicate: bool = False
     payment_method: Optional[str] = None
     category_code: Optional[str] = None
     receipt_type: Optional[str] = None
@@ -60,10 +68,12 @@ class ExpenseUpdateRequest(BaseModel):
     seller_address: Optional[str] = None
     expense_date: Optional[str] = None
     category_code: Optional[str] = None
-    subtotal: Optional[int] = None
-    discount: Optional[int] = None
-    vat_amount: Optional[int] = None
+    subtotal: Optional[int] = Field(default=None, ge=0)
+    discount: Optional[int] = Field(default=None, ge=0)
+    vat_amount: Optional[int] = Field(default=None, ge=0)
     total_cost: Optional[int] = Field(default=None, ge=0)
+    cash_received: Optional[int] = Field(default=None, ge=0)
+    change_returned: Optional[int] = Field(default=None, ge=0)
     payment_method: Optional[str] = None
     note: Optional[str] = None
     items: Optional[List[ExpenseItemIn]] = None
@@ -77,17 +87,19 @@ class BudgetUpsertRequest(BaseModel):
 
 
 def _parse_expense_date(raw_date: Optional[str], fallback_ts: Optional[str] = None) -> date:
-    """Chuẩn hóa ngày chi tiêu từ YYYY-MM-DD hoặc DD/MM/YYYY (mặc định hôm nay nếu không đọc được)."""
-    for candidate in (raw_date, fallback_ts):
-        if not candidate:
-            continue
+    """Chuẩn hóa ngày chi tiêu từ YYYY-MM-DD hoặc DD/MM/YYYY.
+
+    - Nếu người dùng chủ động gửi `raw_date` (khác rỗng) nhưng sai định dạng -> ném HTTP 422 (không âm thầm dùng hôm nay).
+    - Chỉ dùng `fallback_ts` (từ OCR) hoặc `date.today()` khi `raw_date` thực sự rỗng/None.
+    """
+    def _try_parse(candidate: str) -> Optional[date]:
         s = candidate.strip()
         m_iso = re.search(r"(\d{4})-(\d{1,2})-(\d{1,2})", s)
         if m_iso:
             try:
                 return date(int(m_iso.group(1)), int(m_iso.group(2)), int(m_iso.group(3)))
-            except ValueError:
-                pass
+            except ValueError as exc:
+                logger.warning("Ngày dạng ISO không hợp lệ '%s': %s", s, exc)
         m_vn = re.search(r"(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{2,4})", s)
         if m_vn:
             y = int(m_vn.group(3))
@@ -95,8 +107,26 @@ def _parse_expense_date(raw_date: Optional[str], fallback_ts: Optional[str] = No
                 y += 2000
             try:
                 return date(y, int(m_vn.group(2)), int(m_vn.group(1)))
-            except ValueError:
-                pass
+            except ValueError as exc:
+                logger.warning("Ngày dạng DD/MM/YYYY không hợp lệ '%s': %s", s, exc)
+        return None
+
+    if raw_date is not None and raw_date.strip():
+        parsed = _try_parse(raw_date)
+        if parsed is None:
+            logger.warning("Người dùng gửi expense_date sai định dạng: '%s'", raw_date)
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=f"Định dạng ngày giao dịch không hợp lệ: '{raw_date}'. Vui lòng dùng YYYY-MM-DD hoặc DD/MM/YYYY.",
+            )
+        return parsed
+
+    if fallback_ts is not None and fallback_ts.strip():
+        parsed_ts = _try_parse(fallback_ts)
+        if parsed_ts is not None:
+            return parsed_ts
+        logger.warning("Không parse được ngày từ OCR timestamp '%s', dùng ngày hiện tại.", fallback_ts)
+
     return date.today()
 
 
@@ -130,6 +160,9 @@ def _serialize_expense(exp: Expense) -> Dict[str, Any]:
         "discount": exp.discount,
         "vat_amount": exp.vat_amount,
         "total_cost": exp.total_cost,
+        "cash_received": exp.cash_received,
+        "change_returned": exp.change_returned,
+        "image_hash": exp.image_hash,
         "payment_method": exp.payment_method,
         "receipt_type": exp.receipt_type,
         "business_domain": exp.business_domain,
@@ -144,6 +177,7 @@ def _serialize_expense(exp: Expense) -> Dict[str, Any]:
                 "id": it.id,
                 "item_name": it.item_name,
                 "quantity": it.quantity,
+                "original_price": it.original_price,
                 "unit_price": it.unit_price,
                 "total_price": it.total_price,
             }
@@ -208,6 +242,19 @@ def create_expense(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> Dict[str, Any]:
+    normalized_hash = (req.image_hash or "").strip().lower() or None
+    if normalized_hash and not req.allow_duplicate:
+        existing_dup = db.execute(
+            select(Expense.id)
+            .where(Expense.user_id == current_user.id, Expense.image_hash == normalized_hash)
+            .limit(1)
+        ).scalar_one_or_none()
+        if existing_dup is not None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"Hóa đơn này đã được lưu trước đó (mã #{existing_dup}).",
+            )
+
     cat_code = (req.category_code or map_domain_to_category_code(req.business_domain)).strip().lower()
     cat = db.execute(select(Category).where(Category.code == cat_code)).scalar_one_or_none()
     if cat is None:
@@ -230,6 +277,9 @@ def create_expense(
         discount=req.discount,
         vat_amount=req.vat_amount,
         total_cost=req.total_cost,
+        cash_received=req.cash_received,
+        change_returned=req.change_returned,
+        image_hash=normalized_hash,
         payment_method=req.payment_method,
         receipt_type=req.receipt_type,
         business_domain=req.business_domain,
@@ -247,14 +297,23 @@ def create_expense(
             ExpenseItem(
                 item_name=it.item_name.strip(),
                 quantity=it.quantity,
+                original_price=it.original_price,
                 unit_price=it.unit_price,
                 total_price=it.total_price,
             )
         )
 
-    db.add(exp)
-    db.commit()
-    db.refresh(exp)
+    try:
+        db.add(exp)
+        db.commit()
+        db.refresh(exp)
+    except Exception as exc:
+        db.rollback()
+        logger.exception("Lỗi lưu hóa đơn vào SQL Server: %s", exc)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Không thể lưu hóa đơn vào cơ sở dữ liệu SQL Server.",
+        ) from exc
 
     loaded = db.execute(
         select(Expense)
@@ -338,6 +397,10 @@ def update_expense(
         exp.vat_amount = req.vat_amount
     if req.total_cost is not None:
         exp.total_cost = req.total_cost
+    if req.cash_received is not None:
+        exp.cash_received = req.cash_received
+    if req.change_returned is not None:
+        exp.change_returned = req.change_returned
     if req.payment_method is not None:
         exp.payment_method = req.payment_method
     if req.note is not None:
@@ -349,6 +412,7 @@ def update_expense(
                 ExpenseItem(
                     item_name=it.item_name.strip(),
                     quantity=it.quantity,
+                    original_price=it.original_price,
                     unit_price=it.unit_price,
                     total_price=it.total_price,
                 )

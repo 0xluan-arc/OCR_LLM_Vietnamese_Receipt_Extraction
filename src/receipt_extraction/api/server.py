@@ -15,6 +15,8 @@ from __future__ import annotations
 
 import base64
 from contextlib import asynccontextmanager
+import csv
+import hashlib
 import json
 import os
 import sys
@@ -22,8 +24,9 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import FastAPI, File, Form, HTTPException, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
@@ -46,8 +49,9 @@ from receipt_extraction.cache.content_hash_cache import (
 from receipt_extraction.config import config
 from receipt_extraction.classification.receipt_classifier import classify_receipt
 from receipt_extraction.extraction.hybrid_extractor import HybridNestedExtractor
-from receipt_extraction.extraction.llm_extractor import LLMExtractor
+from receipt_extraction.extraction.llm_extractor import LLMExtractor, LLMNotConfiguredError
 from receipt_extraction.extraction.regex_baseline import RegexBaselineExtractor
+from receipt_extraction.logging_config import get_logger, setup_logging
 from receipt_extraction.memory.cms_store import (
     ContinuumMemoryStore,
     MemoryEpisode,
@@ -55,7 +59,7 @@ from receipt_extraction.memory.cms_store import (
     text_to_l2_normalized_vector,
 )
 from receipt_extraction.ocr.factory import get_ocr_engine
-from receipt_extraction.ocr.small_vlm_engine import SmallVLMOCREngine
+from receipt_extraction.ocr.small_vlm_engine import SmallVLMOCREngine, VLMBackendUnavailableError
 from receipt_extraction.pipeline.agentic_loop import (
     AgenticLoopConfig,
     AgenticSelfCorrectingPipeline,
@@ -77,15 +81,22 @@ from receipt_extraction.validation.receipt_validator import (
 from receipt_extraction.web.export_utils import draw_ocr_bounding_boxes, export_receipt_to_excel_bytes
 
 
+logger = get_logger("receipt_extraction.api.server")
+
+
 @asynccontextmanager
 async def _app_lifespan(_app: FastAPI):
-    """Tự động khởi tạo bảng & dữ liệu mẫu trên Microsoft SQL Server nếu đã kết nối sẵn."""
+    """Khởi tạo logging, kiểm tra cấu hình bảo mật và kết nối Microsoft SQL Server."""
+    setup_logging()
+    from receipt_extraction.auth.security import validate_jwt_configuration
+
+    validate_jwt_configuration()
     try:
         from receipt_extraction.db.database import init_db
 
         init_db(auto_create_database=True)
     except Exception as exc:
-        print(f"[SQLServer] Bỏ qua tự động khởi tạo khi start (hãy kiểm tra cấu hình SQL Server trong .env): {exc}")
+        logger.warning("Bỏ qua tự động khởi tạo SQL Server khi start (kiểm tra .env): %s", exc)
     yield
 
 
@@ -120,10 +131,10 @@ def _get_warm_ocr_engine(engine_name: str, fallback_to_tesseract: bool = True) -
         _CLASSIC_OCR_CACHE[cache_key] = inst
         return inst
 
-# Kích hoạt CORS để frontend có thể gọi API linh hoạt
+# Kích hoạt CORS giới hạn theo danh sách origin trong .env (cấm wildcard '*' khi bật credentials)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=config.security.cors_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -276,24 +287,218 @@ def get_sample_image(filename: str, dataset: str = "synthetic_10"):
     return FileResponse(str(target), media_type=media_type)
 
 
+# Khóa tuần tự hóa suy luận GPU/Ollama (tránh 2 request đồng thời nạp đè VLM + LLM làm tràn VRAM)
+_GPU_INFERENCE_LOCK = threading.Semaphore(1)
+
+# Danh sách các tùy chọn VLM trên UI và tên model tương ứng trên Ollama
+_VLM_UI_MODEL_MAP: Dict[str, str] = {
+    "qwen2.5vl:3b": "qwen2.5vl:3b",
+    "glm_ocr": "glm-ocr",
+    "paddleocr_vl": "paddleocr-vl-1.6",
+    "deepseek_ocr2": "deepseek-ocr-2",
+}
+
+
+def _query_ollama_tags(timeout_sec: float = 2.5) -> Tuple[bool, List[str], Optional[str]]:
+    """Truy vấn trực tiếp Ollama `/api/tags` với timeout ngắn để kiểm tra model thực tế trên máy."""
+    ollama_base = (config.agentic.vlm_base_url or "http://localhost:11434").rstrip("/")
+    tags_url = f"{ollama_base}/api/tags"
+    try:
+        req = urllib.request.Request(tags_url, headers={"User-Agent": "VietReceipt-API/2.6"})
+        with urllib.request.urlopen(req, timeout=timeout_sec) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+        models = [str(m.get("name", "")).strip() for m in payload.get("models", []) if m.get("name")]
+        return True, models, None
+    except Exception as exc:
+        logger.warning("Không thể kết nối Ollama tại %s: %s", tags_url, exc)
+        return False, [], str(exc)
+
+
+@app.get("/api/models/status")
+def get_models_status() -> Dict[str, Any]:
+    """Trả về trạng thái thực tế của Ollama và danh sách model đã tải trên máy."""
+    online, installed, err = _query_ollama_tags(timeout_sec=2.5)
+    vlm_availability: Dict[str, Dict[str, Any]] = {}
+    for opt_key, expected_name in _VLM_UI_MODEL_MAP.items():
+        found = online and any(expected_name.lower() in m.lower() for m in installed)
+        vlm_availability[opt_key] = {
+            "model_name": expected_name,
+            "available": found,
+            "install_cmd": f"ollama pull {expected_name}",
+        }
+    return {
+        "ollama_online": online,
+        "ollama_error": err,
+        "installed_models": installed,
+        "vlm_options": vlm_availability,
+        "default_llm_model": config.llm.model,
+    }
+
+
+@app.get("/api/benchmarks")
+def get_real_benchmarks() -> Dict[str, Any]:
+    """Đọc dữ liệu thực nghiệm THẬT mới nhất sinh ra từ `scripts/run_ablation.py` (JSON hoặc CSV)."""
+    exp_dir = PROJECT_ROOT / "experiments"
+    if not exp_dir.exists():
+        return {
+            "available": False,
+            "message": "Chưa có dữ liệu thực nghiệm. Vui lòng chạy `scripts/run_ablation.py` để tạo báo cáo.",
+        }
+
+    json_candidates = sorted(
+        [p for p in exp_dir.rglob("ablation_summary.json") if p.is_file()],
+        key=lambda p: p.stat().st_mtime,
+        reverse=True,
+    )
+    if json_candidates:
+        latest = json_candidates[0]
+        try:
+            payload = json.loads(latest.read_text(encoding="utf-8"))
+            rows = payload.get("rows") or payload.get("summary") or []
+            if rows:
+                return {
+                    "available": True,
+                    "source_file": str(latest.relative_to(PROJECT_ROOT)).replace("\\", "/"),
+                    "generated_at": datetime.fromtimestamp(latest.stat().st_mtime).strftime("%Y-%m-%d %H:%M:%S"),
+                    "num_samples": int(payload.get("num_samples") or rows[0].get("num_samples", 0)),
+                    "rows": rows,
+                }
+        except Exception as exc:
+            logger.warning("Không thể đọc file benchmark JSON %s: %s", latest, exc)
+
+    csv_candidates = sorted(
+        [p for p in exp_dir.rglob("ablation_summary.csv") if p.is_file()],
+        key=lambda p: p.stat().st_mtime,
+        reverse=True,
+    )
+    if csv_candidates:
+        latest_csv = csv_candidates[0]
+        try:
+            rows_parsed: List[Dict[str, Any]] = []
+            with latest_csv.open("r", encoding="utf-8-sig", newline="") as f:
+                reader = csv.DictReader(f)
+                for r in reader:
+                    rows_parsed.append(
+                        {
+                            "config": r.get("config", ""),
+                            "num_samples": int(float(r.get("num_samples") or 0)),
+                            "field_f1_pct": float(r.get("field_f1_pct") or 0.0),
+                            "exact_match_total_cost_pct": float(r.get("exact_match_total_cost_pct") or 0.0),
+                            "mean_latency_sec": float(r.get("mean_latency_sec") or 0.0),
+                            "math_error_rate_pct": float(r.get("math_error_rate_pct") or 0.0),
+                            "math_error_reduction_pct": float(r.get("math_error_reduction_pct") or 0.0),
+                            "hitl_rate_pct": float(r.get("hitl_rate_pct") or 0.0),
+                            "avg_retries": float(r.get("avg_retries") or 0.0),
+                            "rollback_count": int(float(r.get("rollback_count") or 0)),
+                        }
+                    )
+            if rows_parsed:
+                return {
+                    "available": True,
+                    "source_file": str(latest_csv.relative_to(PROJECT_ROOT)).replace("\\", "/"),
+                    "generated_at": datetime.fromtimestamp(latest_csv.stat().st_mtime).strftime("%Y-%m-%d %H:%M:%S"),
+                    "num_samples": rows_parsed[0]["num_samples"],
+                    "rows": rows_parsed,
+                }
+        except Exception as exc:
+            logger.warning("Không thể đọc file benchmark CSV %s: %s", latest_csv, exc)
+
+    return {
+        "available": False,
+        "message": "Chưa có dữ liệu thực nghiệm. Vui lòng chạy `scripts/run_ablation.py` để tạo báo cáo.",
+    }
+
+
+def _build_extractor_for_api(
+    extractor_mode: str,
+    selected_llm_model: Optional[str],
+    enable_lss_retry: bool,
+    use_layout: bool,
+    allow_fallback: bool,
+) -> Tuple[Any, str]:
+    """Hàm hợp nhất khởi tạo Extractor cho cả nhánh Baseline và VLM/Agentic."""
+    mode_norm = (extractor_mode or "hybrid").lower().strip()
+    if mode_norm in ("regex_b1", "regex_baseline", "regex"):
+        return RegexBaselineExtractor(), "regex_baseline"
+    if mode_norm in ("zero_shot", "llm_zero_shot"):
+        return (
+            LLMExtractor(
+                model=selected_llm_model,
+                adaptation_mode="zero_shot",
+                use_layout=use_layout,
+                enable_lss_retry=enable_lss_retry,
+                memory_store=CMS_STORE,
+                allow_fallback=allow_fallback,
+            ),
+            "llm_zero_shot",
+        )
+    if mode_norm in ("few_shot_cms", "llm_few_shot", "few_shot"):
+        return (
+            LLMExtractor(
+                model=selected_llm_model,
+                adaptation_mode="few_shot_cms",
+                few_shot_k=2,
+                use_layout=use_layout,
+                enable_lss_retry=enable_lss_retry,
+                memory_store=CMS_STORE,
+                allow_fallback=allow_fallback,
+            ),
+            "llm_few_shot",
+        )
+    if mode_norm in ("few_shot_layout", "llm_few_shot_layout"):
+        return (
+            LLMExtractor(
+                model=selected_llm_model,
+                adaptation_mode="few_shot_layout",
+                few_shot_k=2,
+                use_layout=True,
+                enable_lss_retry=enable_lss_retry,
+                memory_store=CMS_STORE,
+                allow_fallback=allow_fallback,
+            ),
+            "llm_few_shot_layout",
+        )
+    llm_sub = LLMExtractor(
+        model=selected_llm_model,
+        adaptation_mode="few_shot_cms",
+        few_shot_k=2,
+        use_layout=use_layout,
+        enable_lss_retry=enable_lss_retry,
+        memory_store=CMS_STORE,
+        allow_fallback=allow_fallback,
+    )
+    return HybridNestedExtractor(llm_extractor=llm_sub, allow_fallback=allow_fallback), "hybrid"
+
+
 def _build_agentic_pipeline_for_api(
     ocr_engine: str,
     extractor: Any,
     mode: str,
     enable_preprocessing: bool,
     include_trace_images: bool,
+    allow_fallback: bool = False,
 ) -> AgenticSelfCorrectingPipeline:
-    """Khởi tạo AgenticSelfCorrectingPipeline cho API (tách hàm riêng để dễ mock trong unit test)."""
+    """Khởi tạo AgenticSelfCorrectingPipeline cho API (mặc định allow_fallback=False)."""
     req_name = (ocr_engine or "").lower().strip()
     if req_name in ("small_vlm", "vlm", "paddleocr_vl", "paddleocr-vl-1.6", "glm_ocr", "glm-ocr", "deepseek_ocr2", "deepseek-ocr-2"):
-        ocr_inst = get_ocr_engine(req_name, fallback_to_tesseract=False)
+        model_map = {
+            "paddleocr_vl": "paddleocr-vl-1.6",
+            "paddleocr-vl-1.6": "paddleocr-vl-1.6",
+            "glm_ocr": "glm-ocr",
+            "glm-ocr": "glm-ocr",
+            "deepseek_ocr2": "deepseek-ocr-2",
+            "deepseek-ocr-2": "deepseek-ocr-2",
+        }
+        ocr_inst = SmallVLMOCREngine(
+            model_name=model_map.get(req_name),
+            allow_fallback=allow_fallback,
+        )
     elif "vl" in req_name or ":" in req_name:
-        # Hỗ trợ chọn trực tiếp tên model VLM trên Ollama (vd: "qwen2.5vl:3b")
-        ocr_inst = SmallVLMOCREngine(model_name=ocr_engine.strip(), allow_fallback=True)
-    elif mode in ("vlm", "agentic_vlm") and req_name not in ("dummy", "tesseract", "vietocr"):
-        ocr_inst = SmallVLMOCREngine(allow_fallback=True)
+        ocr_inst = SmallVLMOCREngine(model_name=ocr_engine.strip(), allow_fallback=allow_fallback)
+    elif mode in ("vlm", "agentic_vlm") and req_name not in ("tesseract", "vietocr", "paddleocr"):
+        ocr_inst = SmallVLMOCREngine(allow_fallback=allow_fallback)
     else:
-        ocr_inst = get_ocr_engine(req_name or config.ocr.engine, fallback_to_tesseract=True)
+        ocr_inst = _get_warm_ocr_engine(req_name or config.ocr.engine, fallback_to_tesseract=allow_fallback)
 
     return AgenticSelfCorrectingPipeline(
         ocr_engine=ocr_inst,
@@ -301,8 +506,11 @@ def _build_agentic_pipeline_for_api(
         loop_config=AgenticLoopConfig(
             mode=mode,
             enable_wild_preprocessing=enable_preprocessing,
-            max_retries=config.agentic.agentic_max_retries,
+            max_retries=min(1, config.agentic.agentic_max_retries),
+            zoom_cutoff_sec=60.0,
+            hard_timeout_sec=105.0,
             confidence_threshold=config.agentic.agentic_confidence_threshold,
+            crop_padding_ratio=0.20,
             include_trace_images=include_trace_images,
         ),
     )
@@ -320,15 +528,13 @@ def extract_receipt(
     include_trace_images: bool = Form(False),
     llm_model: Optional[str] = Form(None),
     bypass_cache: bool = Form(False),
+    allow_fallback: bool = Form(False),
 ) -> Dict[str, Any]:
     """Trích xuất 12 trường thông tin từ ảnh hóa đơn tải lên kèm lớp phủ Bounding Box và Pipeline Trace.
 
-    Hỗ trợ tương thích ngược 100%:
-    - `mode="baseline"` (mặc định): Chạy đúng luồng cũ, giữ nguyên toàn bộ cấu trúc JSON.
-    - `mode="vlm"` | `"agentic_vlm"`: Kích hoạt Small VLM + Wild Preprocessing + Validator-Guided Agentic Zoom,
-      bổ sung các trường optional `agentic_trace` và `metadata.actual_engine_used`.
+    Mặc định `allow_fallback=False`: tuyệt đối không âm thầm fallback về Tesseract hay Regex nếu VLM/LLM không sẵn sàng.
     """
-    t0 = time.time()
+    t0 = time.perf_counter()
     if hasattr(file, "file") and hasattr(file.file, "read"):
         image_bytes = file.file.read()
     else:
@@ -336,6 +542,7 @@ def extract_receipt(
     if not image_bytes:
         raise HTTPException(status_code=400, detail="Tệp ảnh tải lên rỗng.")
 
+    img_sha256 = hashlib.sha256(image_bytes).hexdigest()
     val_res = validate_image(image_bytes)
     raw_mode = mode if isinstance(mode, str) else getattr(mode, "default", "baseline")
     raw_enable_prep = (
@@ -353,6 +560,16 @@ def extract_receipt(
         if isinstance(bypass_cache, bool)
         else bool(getattr(bypass_cache, "default", False))
     )
+    raw_allow_fallback = (
+        allow_fallback
+        if isinstance(allow_fallback, bool)
+        else bool(getattr(allow_fallback, "default", False))
+    )
+    raw_use_layout = (
+        use_layout
+        if isinstance(use_layout, bool)
+        else bool(getattr(use_layout, "default", False))
+    )
     pipeline_mode = (raw_mode or "baseline").lower().strip()
     if pipeline_mode not in ("baseline", "vlm", "agentic_vlm"):
         raise HTTPException(
@@ -360,23 +577,25 @@ def extract_receipt(
             detail=f"Tham số mode='{raw_mode}' không hợp lệ. Chỉ chấp nhận: 'baseline', 'vlm', 'agentic_vlm'.",
         )
 
+    req_ocr_name = (ocr_engine or config.ocr.engine or "tesseract").lower().strip()
+    if req_ocr_name == "dummy":
+        raise HTTPException(
+            status_code=400,
+            detail="DummyOCREngine chỉ dành cho unit test nội bộ và không được phép gọi trên API production.",
+        )
+
     selected_llm_model = llm_model.strip() if isinstance(llm_model, str) and llm_model.strip() else None
-    fname_check = getattr(file, "filename", "") or ""
-    can_use_cache = (
-        not raw_bypass_cache
-        and (ocr_engine or "").lower().strip() != "dummy"
-        and fname_check not in ("test_receipt.jpg", "test.jpg")
-    )
+    can_use_cache = not raw_bypass_cache
     cache_key = None
     if can_use_cache:
         cache_key = compute_content_cache_key(
             image_bytes,
             {
                 "pipeline_mode": pipeline_mode,
-                "ocr_engine": (ocr_engine or config.ocr.engine).lower().strip(),
+                "ocr_engine": req_ocr_name,
                 "extractor_mode": (extractor_mode or "hybrid").lower().strip(),
                 "enable_lss_retry": bool(enable_lss_retry),
-                "use_layout": bool(use_layout),
+                "use_layout": bool(raw_use_layout),
                 "enable_preprocessing": bool(raw_enable_prep),
                 "include_trace_images": bool(raw_inc_trace_imgs),
                 "llm_model": selected_llm_model or config.llm.model,
@@ -386,44 +605,49 @@ def extract_receipt(
         if cached_resp is not None:
             cached_copy = json.loads(json.dumps(cached_resp, ensure_ascii=False))
             if isinstance(cached_copy.get("metadata"), dict):
-                cached_copy["metadata"]["total_elapsed_sec"] = round(time.time() - t0, 3)
+                cached_copy["metadata"]["total_elapsed_sec"] = round(time.perf_counter() - t0, 3)
                 cached_copy["metadata"]["cache_hit"] = True
+            cached_copy.setdefault("image_hash", img_sha256)
             return cached_copy
 
-    # Nhánh mới: Strategy Pattern cho mode="vlm" | "agentic_vlm" (không ảnh hưởng nhánh baseline cũ)
+    # Nhánh mới: Strategy Pattern cho mode="vlm" | "agentic_vlm"
     if pipeline_mode in ("vlm", "agentic_vlm"):
-        llm_sub = LLMExtractor(
-            model=selected_llm_model,
-            adaptation_mode="few_shot_cms",
-            few_shot_k=2,
+        ext_inst, _ = _build_extractor_for_api(
+            extractor_mode=extractor_mode,
+            selected_llm_model=selected_llm_model,
             enable_lss_retry=enable_lss_retry,
-            memory_store=CMS_STORE,
+            use_layout=True,
+            allow_fallback=raw_allow_fallback,
         )
-        mode_norm_ext = extractor_mode.lower().strip()
-        if mode_norm_ext in ("regex_b1", "regex_baseline", "regex"):
-            ext_inst: Any = RegexBaselineExtractor()
-        elif mode_norm_ext in ("zero_shot", "llm_zero_shot"):
-            ext_inst = LLMExtractor(model=selected_llm_model, adaptation_mode="zero_shot", enable_lss_retry=enable_lss_retry, memory_store=CMS_STORE)
-        elif mode_norm_ext in ("few_shot_cms", "llm_few_shot", "few_shot"):
-            ext_inst = LLMExtractor(model=selected_llm_model, adaptation_mode="few_shot_cms", few_shot_k=2, enable_lss_retry=enable_lss_retry, memory_store=CMS_STORE)
-        elif mode_norm_ext in ("few_shot_layout", "llm_few_shot_layout"):
-            ext_inst = LLMExtractor(model=selected_llm_model, adaptation_mode="few_shot_layout", few_shot_k=2, use_layout=True, enable_lss_retry=enable_lss_retry, memory_store=CMS_STORE)
-        else:
-            ext_inst = HybridNestedExtractor(llm_extractor=llm_sub)
-
         pipe = _build_agentic_pipeline_for_api(
             ocr_engine=ocr_engine,
             extractor=ext_inst,
             mode=pipeline_mode,
             enable_preprocessing=raw_enable_prep,
             include_trace_images=raw_inc_trace_imgs,
+            allow_fallback=raw_allow_fallback,
         )
-        run_out = pipe.run(
-            image_bytes,
-            mode=pipeline_mode,
-            enable_wild_preprocessing=raw_enable_prep,
-            include_trace_images=raw_inc_trace_imgs,
-        )
+        try:
+            with _GPU_INFERENCE_LOCK:
+                run_out = pipe.run(
+                    image_bytes,
+                    mode=pipeline_mode,
+                    enable_wild_preprocessing=raw_enable_prep,
+                    include_trace_images=raw_inc_trace_imgs,
+                )
+        except (VLMBackendUnavailableError, LLMNotConfiguredError) as exc:
+            logger.warning("VLM/LLM không sẵn sàng trên /api/extract (mode=%s): %s", pipeline_mode, exc)
+            raise HTTPException(
+                status_code=503,
+                detail=f"Dịch vụ AI cục bộ chưa sẵn sàng: {exc}. Hãy bật `ollama serve` và tải model bằng `ollama pull` (hoặc gửi allow_fallback=true nếu muốn chấp nhận fallback).",
+            ) from exc
+        except RuntimeError as exc:
+            logger.exception("Lỗi suy luận AI cục bộ trên /api/extract (mode=%s)", pipeline_mode)
+            raise HTTPException(
+                status_code=503,
+                detail=f"Lỗi gọi Ollama/AI cục bộ: {exc}. Hãy kiểm tra dịch vụ Ollama trên máy.",
+            ) from exc
+
         res = run_out.result
         ocr_res = run_out.ocr_result
         proc_bytes = image_bytes
@@ -433,8 +657,8 @@ def extract_receipt(
                 ok_enc, buf = cv2.imencode(".jpg", run_out.processed_image)
                 if ok_enc:
                     proc_bytes = buf.tobytes()
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("Không thể mã hóa ảnh sau tiền xử lý để vẽ bbox: %s", exc)
 
         boxed_bytes = draw_ocr_bounding_boxes(proc_bytes, ocr_res.lines) if ocr_res.lines else proc_bytes
         boxed_base64 = f"data:image/jpeg;base64,{base64.b64encode(boxed_bytes).decode('utf-8')}"
@@ -449,20 +673,28 @@ def extract_receipt(
             for ln in ocr_res.lines
         ]
 
+        actual_eng_vlm = res.metadata.actual_engine_used or res.metadata.ocr_engine
+        ocr_fb_used = bool(getattr(pipe.ocr_engine, "last_fallback_used", False))
+        ocr_fb_reason = getattr(pipe.ocr_engine, "last_fallback_reason", None)
+        ext_fb_used = bool(getattr(ext_inst, "last_fallback_used", False))
+        ext_fb_reason = getattr(ext_inst, "last_fallback_reason", None)
+        fallback_used = ocr_fb_used or ext_fb_used
+        fallback_reason = ocr_fb_reason or ext_fb_reason
+
         trace_steps_vlm: List[Dict[str, Any]] = [
             {
                 "step": 1,
-                "name": "In-the-Wild CV Preprocessing" if enable_preprocessing else "Tiền xử lý ảnh tiêu chuẩn",
-                "duration_ms": 0.0,
+                "name": "In-the-Wild CV Preprocessing" if raw_enable_prep else "Tiền xử lý ảnh tiêu chuẩn",
+                "duration_ms": round(run_out.preprocess_time_sec * 1000.0, 2),
                 "status": "success",
                 "details": f"Transforms: {', '.join(run_out.preprocess_transforms) or 'none'}",
             },
             {
                 "step": 2,
-                "name": f"Document OCR ({res.metadata.actual_engine_used or res.metadata.ocr_engine})",
+                "name": f"Document OCR ({actual_eng_vlm})",
                 "duration_ms": round(ocr_res.processing_time_sec * 1000, 2),
-                "status": "success" if ocr_res.is_success else "error",
-                "details": f"Engine thực tế: {res.metadata.actual_engine_used} | {len(ocr_res.lines)} dòng chữ.",
+                "status": "warning" if ocr_fb_used else ("success" if ocr_res.is_success else "error"),
+                "details": f"Engine thực tế: {actual_eng_vlm} | {len(ocr_res.lines)} dòng chữ.",
             },
             {
                 "step": 3,
@@ -476,10 +708,14 @@ def extract_receipt(
         classification_vlm = classify_receipt(res.data, raw_ocr_text=ocr_res.raw_text).to_dict()
         vlm_payload = {
             "success": res.success,
+            "image_hash": img_sha256,
             "receipt_data": res.data.model_dump(),
             "classification": classification_vlm,
             "is_valid": res.is_valid,
             "needs_human_review": res.metadata.needs_human_review,
+            "fallback_used": fallback_used,
+            "actual_engine": actual_eng_vlm,
+            "fallback_reason": fallback_reason,
             "validation_issues": [
                 {
                     "code": iss.code,
@@ -492,15 +728,16 @@ def extract_receipt(
             "metadata": {
                 "method": res.metadata.method,
                 "ocr_engine": res.metadata.ocr_engine,
-                "actual_engine_used": res.metadata.actual_engine_used or res.metadata.ocr_engine,
+                "actual_engine_used": actual_eng_vlm,
                 "adaptation_mode": res.metadata.adaptation_mode,
                 "pipeline_mode": pipeline_mode,
-                "total_elapsed_sec": round(time.time() - t0, 3),
+                "total_elapsed_sec": round(time.perf_counter() - t0, 3),
                 "input_tokens": res.metadata.input_tokens,
                 "output_tokens": res.metadata.output_tokens,
                 "retry_count": res.metadata.retry_count,
+                "fallback_used": fallback_used,
             },
-            "actual_engine_used": res.metadata.actual_engine_used or res.metadata.ocr_engine,
+            "actual_engine_used": actual_eng_vlm,
             "agentic_trace": run_out.agentic_trace,
             "ocr_lines": lines_data,
             "image_boxed_base64": boxed_base64,
@@ -509,13 +746,15 @@ def extract_receipt(
             "blur_score": round(val_res.blur_score, 1),
             "pipeline_trace": trace_steps_vlm,
         }
-        if cache_key is not None:
+        if cache_key is not None and not fallback_used:
             EXTRACTION_CACHE.put(cache_key, vlm_payload)
         return vlm_payload
 
-    # 1. Tiền xử lý ảnh & Đánh giá chất lượng (Bật cắt nền + bù sáng khi người dùng tick Tiền xử lý ảnh thực địa)
+    # 1. Tiền xử lý ảnh & Đánh giá chất lượng (đo thời gian thực tế bằng perf_counter)
+    t_prep_0 = time.perf_counter()
     processed_bytes = image_bytes
     prep_meta = {}
+    prep_status = "success"
     try:
         import cv2
         proc_img, prep_meta, _ = preprocess_receipt_image(
@@ -533,31 +772,59 @@ def extract_receipt(
             ok_enc, buffer = cv2.imencode(".jpg", proc_img)
             if ok_enc:
                 processed_bytes = buffer.tobytes()
-    except Exception:
-        pass
+    except Exception as exc:
+        prep_status = "warning"
+        logger.warning("Tiền xử lý ảnh gặp lỗi, sử dụng ảnh gốc: %s", exc)
+    t_prep_ms = round((time.perf_counter() - t_prep_0) * 1000.0, 2)
 
     skew_ang = prep_meta.get("skew_angle", 0.0) if isinstance(prep_meta, dict) else 0.0
     trace_steps: List[Dict[str, Any]] = [
         {
             "step": 1,
             "name": "Tiền xử lý ảnh (Image Preprocessing)",
-            "duration_ms": 15.0,
-            "status": "success",
+            "duration_ms": t_prep_ms,
+            "status": prep_status,
             "details": f"Độ phân giải: {val_res.width}x{val_res.height}px | Độ nét Laplacian: {val_res.blur_score:.1f} | Góc nghiêng: {skew_ang:.1f}°",
         }
     ]
 
-    # 2. Nhận dạng ký tự quang học (OCR Recognition - Chặn tuyệt đối fallback nhầm sang dummy khi xử lý ảnh thật)
-    t_ocr_0 = time.time()
-    req_ocr_name = (ocr_engine or config.ocr.engine or "tesseract").lower().strip()
-    if req_ocr_name == "dummy" and getattr(file, "filename", "") not in ("test_receipt.jpg", "test.jpg"):
-        req_ocr_name = "tesseract"
-    if "vl" in req_ocr_name or ":" in req_ocr_name:
-        engine_inst = SmallVLMOCREngine(model_name=ocr_engine.strip(), allow_fallback=True)
-    else:
-        engine_inst = _get_warm_ocr_engine(req_ocr_name, fallback_to_tesseract=True)
-    ocr_res = engine_inst.recognize(processed_bytes)
-    t_ocr = time.time() - t_ocr_0
+    # 2. Nhận dạng ký tự quang học (OCR Recognition)
+    t_ocr_0 = time.perf_counter()
+    ocr_fb_used = False
+    ocr_fb_reason = None
+    try:
+        if req_ocr_name in ("small_vlm", "vlm", "paddleocr_vl", "paddleocr-vl-1.6", "glm_ocr", "glm-ocr", "deepseek_ocr2", "deepseek-ocr-2") or "vl" in req_ocr_name or ":" in req_ocr_name:
+            model_map = {
+                "paddleocr_vl": "paddleocr-vl-1.6",
+                "paddleocr-vl-1.6": "paddleocr-vl-1.6",
+                "glm_ocr": "glm-ocr",
+                "glm-ocr": "glm-ocr",
+                "deepseek_ocr2": "deepseek-ocr-2",
+                "deepseek-ocr-2": "deepseek-ocr-2",
+            }
+            engine_inst = SmallVLMOCREngine(
+                model_name=model_map.get(req_ocr_name, ocr_engine.strip()),
+                allow_fallback=raw_allow_fallback,
+            )
+            with _GPU_INFERENCE_LOCK:
+                ocr_res = engine_inst.recognize(processed_bytes)
+            ocr_fb_used = bool(getattr(engine_inst, "last_fallback_used", False))
+            ocr_fb_reason = getattr(engine_inst, "last_fallback_reason", None)
+        else:
+            engine_inst = _get_warm_ocr_engine(req_ocr_name, fallback_to_tesseract=raw_allow_fallback)
+            avail_ok, avail_msg = engine_inst.is_available()
+            if not avail_ok and not raw_allow_fallback:
+                raise HTTPException(
+                    status_code=503,
+                    detail=f"Động cơ OCR '{req_ocr_name}' chưa sẵn sàng trên máy: {avail_msg}",
+                )
+            ocr_res = engine_inst.recognize(processed_bytes)
+            ocr_fb_used = bool(getattr(engine_inst, "last_fallback_used", False))
+            ocr_fb_reason = getattr(engine_inst, "last_fallback_reason", None)
+    except (VLMBackendUnavailableError, RuntimeError) as exc:
+        logger.warning("OCR Engine '%s' không khả dụng trên /api/extract (baseline): %s", req_ocr_name, exc)
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    t_ocr = time.perf_counter() - t_ocr_0
 
     if ocr_res.error_message:
         trace_steps.append({
@@ -571,16 +838,16 @@ def extract_receipt(
 
     trace_steps.append({
         "step": 2,
-        "name": f"Nhận dạng OCR ({ocr_engine})",
+        "name": f"Nhận dạng OCR ({ocr_res.actual_engine_used or ocr_res.engine_name})",
         "duration_ms": round(t_ocr * 1000, 2),
-        "status": "success",
+        "status": "warning" if ocr_fb_used else "success",
         "details": f"Nhận diện được {len(ocr_res.lines)} dòng chữ ({len(ocr_res.raw_text)} ký tự).",
     })
 
     # 3. Truy xuất Ký ức Liên tục CMS (Continuum Memory Step)
-    t_cms_0 = time.time()
+    t_cms_0 = time.perf_counter()
     similar_eps = CMS_STORE.retrieve_similar_examples(ocr_res.raw_text, k=2, exclude_near_exact=False)
-    t_cms = time.time() - t_cms_0
+    t_cms = time.perf_counter() - t_cms_0
     trace_steps.append({
         "step": 3,
         "name": "Bộ nhớ Liên tục Delta Rule (CMS Retrieval)",
@@ -589,43 +856,38 @@ def extract_receipt(
         "details": f"Tìm thấy {len(similar_eps)} mẫu ngữ cảnh tương đồng từ kho {len(CMS_STORE.episodes)} ký ức.",
     })
 
-    # 4. Trích xuất Thực thể Hóa đơn (KIE - Nested Learning Fast/Slow Path)
-    t_kie_0 = time.time()
-    llm_sub = LLMExtractor(
-        model=selected_llm_model,
-        adaptation_mode="few_shot_cms",
-        few_shot_k=2,
+    # 4. Trích xuất Thực thể Hóa đơn (KIE - Unified Extractor Factory)
+    t_kie_0 = time.perf_counter()
+    extractor, used_mode = _build_extractor_for_api(
+        extractor_mode=extractor_mode,
+        selected_llm_model=selected_llm_model,
         enable_lss_retry=enable_lss_retry,
-        memory_store=CMS_STORE,
+        use_layout=raw_use_layout,
+        allow_fallback=raw_allow_fallback,
     )
-
-    mode_normalized = extractor_mode.lower().strip()
-    if mode_normalized in ("regex_b1", "regex_baseline", "regex"):
-        extractor = RegexBaselineExtractor()
-        used_mode = "regex_baseline"
-    elif mode_normalized in ("zero_shot", "llm_zero_shot"):
-        extractor = LLMExtractor(model=selected_llm_model, adaptation_mode="zero_shot", enable_lss_retry=enable_lss_retry, memory_store=CMS_STORE)
-        used_mode = "llm_zero_shot"
-    elif mode_normalized in ("few_shot_cms", "llm_few_shot", "few_shot"):
-        extractor = LLMExtractor(model=selected_llm_model, adaptation_mode="few_shot_cms", few_shot_k=2, enable_lss_retry=enable_lss_retry, memory_store=CMS_STORE)
-        used_mode = "llm_few_shot"
-    elif mode_normalized in ("few_shot_layout", "llm_few_shot_layout"):
-        extractor = LLMExtractor(model=selected_llm_model, adaptation_mode="few_shot_layout", few_shot_k=2, use_layout=True, enable_lss_retry=enable_lss_retry, memory_store=CMS_STORE)
-        used_mode = "llm_few_shot_layout"
-    else:
-        extractor = HybridNestedExtractor(llm_extractor=llm_sub)
-        used_mode = "hybrid"
 
     fallback_info = None
     try:
-        receipt_data, evidence = extractor.extract(ocr_res)
-    except Exception as exc:
-        fallback_info = f"LLM timeout/lỗi kết nối ({exc}). Hệ thống tự động chuyển sang Regex B1."
+        with _GPU_INFERENCE_LOCK:
+            receipt_data, evidence = extractor.extract(ocr_res)
+    except (LLMNotConfiguredError, RuntimeError) as exc:
+        if not raw_allow_fallback:
+            logger.warning("LLM extractor lỗi trên /api/extract (allow_fallback=False): %s", exc)
+            raise HTTPException(
+                status_code=503,
+                detail=f"Mô hình LLM cục bộ không sẵn sàng: {exc}. Hãy kiểm tra `ollama serve` / `ollama pull {selected_llm_model or config.llm.model}` hoặc chọn phương pháp Regex B1.",
+            ) from exc
+        logger.warning("LLM timeout/lỗi kết nối, kích hoạt fallback Regex theo yêu cầu allow_fallback=True: %s", exc)
+        fallback_info = f"LLM timeout/lỗi kết nối ({exc}). Hệ thống đã fallback sang Regex B1 theo cờ allow_fallback=true."
         extractor = RegexBaselineExtractor()
         receipt_data, evidence = extractor.extract(ocr_res)
         used_mode = "regex_fallback"
 
-    t_kie = time.time() - t_kie_0
+    t_kie = time.perf_counter() - t_kie_0
+
+    fallback_used = ocr_fb_used or bool(fallback_info) or bool(getattr(extractor, "last_fallback_used", False))
+    fallback_reason = fallback_info or ocr_fb_reason or getattr(extractor, "last_fallback_reason", None)
+    actual_eng_base = ocr_res.actual_engine_used or ocr_res.engine_name
 
     # Áp dụng bộ chuẩn hóa và khôi phục đối chứng tổng quát
     receipt_data = sanitize_and_ground_receipt_data(receipt_data, raw_ocr_text=ocr_res.raw_text)
@@ -675,10 +937,14 @@ def extract_receipt(
     classification_base = classify_receipt(receipt_data, raw_ocr_text=ocr_res.raw_text).to_dict()
     base_payload = {
         "success": True,
+        "image_hash": img_sha256,
         "receipt_data": receipt_data.model_dump(),
         "classification": classification_base,
         "is_valid": is_valid,
         "needs_human_review": needs_review,
+        "fallback_used": fallback_used,
+        "actual_engine": actual_eng_base,
+        "fallback_reason": fallback_reason,
         "validation_issues": [
             {
                 "code": iss.code,
@@ -691,11 +957,13 @@ def extract_receipt(
         "metadata": {
             "method": extractor.name,
             "ocr_engine": ocr_res.engine_name,
+            "actual_engine_used": actual_eng_base,
             "adaptation_mode": used_mode,
-            "total_elapsed_sec": round(time.time() - t0, 3),
+            "total_elapsed_sec": round(time.perf_counter() - t0, 3),
             "input_tokens": getattr(extractor, "last_input_tokens", 0),
             "output_tokens": getattr(extractor, "last_output_tokens", 0),
             "retry_count": getattr(extractor, "last_retry_count", 0),
+            "fallback_used": fallback_used,
         },
         "ocr_lines": lines_data,
         "image_boxed_base64": boxed_base64,
@@ -704,7 +972,7 @@ def extract_receipt(
         "blur_score": round(val_res.blur_score, 1),
         "pipeline_trace": trace_steps,
     }
-    if cache_key is not None:
+    if cache_key is not None and not fallback_used:
         EXTRACTION_CACHE.put(cache_key, base_payload)
     return base_payload
 

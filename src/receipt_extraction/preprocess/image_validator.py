@@ -1,12 +1,15 @@
 """Bộ kiểm định tính hợp lệ của tệp ảnh hóa đơn đầu vào."""
 
 from dataclasses import dataclass
+import logging
 import os
 from pathlib import Path
 from typing import Optional, Union, Tuple
 import io
 
 from receipt_extraction.config import config
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -115,9 +118,8 @@ def validate_image(
             blur_score = float(cv2.Laplacian(cv_img, cv2.CV_64F).var())
             if blur_score < config.image.blur_threshold:
                 is_blurry = True
-    except Exception:
-        # Nếu chưa cài OpenCV hoặc gặp lỗi tính toán, không chặn mà coi như hợp lệ
-        pass
+    except Exception as exc:
+        logger.warning("Không thể tính độ nét Laplacian bằng OpenCV (bỏ qua cảnh báo mờ): %s", exc)
 
     return ImageValidationResult(
         is_valid=True,

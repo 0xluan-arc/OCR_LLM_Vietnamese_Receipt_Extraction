@@ -392,7 +392,7 @@ class RegexBaselineExtractor(BaseExtractor):
             nl = strip_accents(line).lower()
             if buyer_start_idx == len(lines) and idx >= 2:
                 if re.search(
-                    r"(?:ho\s*(?:va\s*)?ten\s*nguoi\s*(?:mua|mun|phuc)|nguoi\s*mua\s*\(buyer\)|ten\s*nguoi\s*mua|don\s*vi\s*mua\s*hang|ho\s*ten\s*khach\s*hang|cong\s*ty\s*co\s*phan\s*(?:traphaco|sai\s*gon\s*food))",
+                    r"(?:ho\s*(?:va\s*)?ten\s*nguoi\s*(?:mua|mun|phuc)|nguoi\s*mua\s*\(buyer\)|ten\s*nguoi\s*mua|don\s*vi\s*mua\s*hang|ho\s*ten\s*khach\s*hang)",
                     nl,
                 ):
                     buyer_start_idx = idx
@@ -791,7 +791,7 @@ class RegexBaselineExtractor(BaseExtractor):
                 if "." not in raw_tot_tok and "," not in raw_tot_tok and "/" not in raw_tot_tok and len(re.sub(r"\D", "", raw_tot_tok)) >= 8:
                     continue
                 val = parse_currency(raw_tot_tok.replace("/", ","))
-                if val is not None and val > 0:
+                if val is not None and val >= 500:
                     id_digits = {
                         re.sub(r"\D", "", str(x)).lstrip("0")
                         for x in (data.seller_phone, data.tax_id, data.invoice_number)
@@ -846,21 +846,38 @@ class RegexBaselineExtractor(BaseExtractor):
             r"(?:(?:tien\s*)?(?:tra\s*lai|thoi\s*lai)|tien\s*thua|tra\s*lai\s*khach|change)\s*(?:vnd|vnđ|đ)?\s*[:\.\-]?\s*(?:vnd|vnđ|đ)?\s*[:\.\-]?\s*([\d\.,@OQlI]+(?:\s*[kK])?)",
             re.IGNORECASE,
         )
-        for line in lines[:footer_start_idx]:
-            nl = strip_accents(line)
+        cash_in_label_only = re.compile(
+            r"(?:tien\s*khach\s*(?:tra|dua)|khach\s*(?:tra|dua)|cash\s*tendered|tien\s*nhan)\s*[:\.\-]?\s*$",
+            re.IGNORECASE,
+        )
+        change_out_label_only = re.compile(
+            r"(?:(?:tien\s*)?(?:tra\s*lai|thoi\s*lai)|tien\s*thua|tra\s*lai\s*khach|change)\s*(?:vnd|vnđ|đ)?\s*[:\.\-]?\s*$",
+            re.IGNORECASE,
+        )
+        next_line_amount_re = re.compile(r"^(?:vnd|vnđ|đ)?\s*[:\.\-]?\s*([\d\.,@OQlI]+(?:\s*[kK])?)\s*(?:vnd|vnđ|đ)?$", re.IGNORECASE)
+        scan_lines = lines[:footer_start_idx]
+        for idx_c, line in enumerate(scan_lines):
+            nl = strip_accents(line).strip()
             if data.cash_received is None:
                 m_in = cash_in_pattern.search(nl)
-                if m_in:
-                    tok = m_in.group(1).strip()
-                    if not tok.startswith("0"):
-                        v_in = parse_currency(tok)
-                        if v_in is not None and 500 <= v_in < 500_000_000:
-                            data.cash_received = v_in
-                            evidence["cash_received"] = True
+                tok = m_in.group(1).strip() if m_in else None
+                if tok is None and cash_in_label_only.search(nl) and idx_c + 1 < len(scan_lines):
+                    m_next = next_line_amount_re.match(strip_accents(scan_lines[idx_c + 1]).strip())
+                    if m_next:
+                        tok = m_next.group(1).strip()
+                if tok and not tok.startswith("0"):
+                    v_in = parse_currency(tok)
+                    if v_in is not None and 500 <= v_in < 500_000_000:
+                        data.cash_received = v_in
+                        evidence["cash_received"] = True
             if data.change_returned is None:
                 m_ch = change_out_pattern.search(nl)
-                if m_ch:
-                    tok = m_ch.group(1).strip()
+                tok = m_ch.group(1).strip() if m_ch else None
+                if tok is None and change_out_label_only.search(nl) and idx_c + 1 < len(scan_lines):
+                    m_next = next_line_amount_re.match(strip_accents(scan_lines[idx_c + 1]).strip())
+                    if m_next:
+                        tok = m_next.group(1).strip()
+                if tok:
                     v_ch = 0 if tok == "0" else (None if tok.startswith("0") else parse_currency(tok))
                     if v_ch is not None and 0 <= v_ch < 500_000_000:
                         data.change_returned = v_ch
@@ -896,6 +913,39 @@ class RegexBaselineExtractor(BaseExtractor):
                 norm_l.strip(" |().-_"),
             ):
                 break
+
+            # Hỗ trợ định dạng key-value do VLM xuất ra (vd: "Tên hàng: 893456... Phở vifon bò NT" / "SL: 10 ĐVT: GOI Đơn giá: 5,100 Thành tiền: 51,000")
+            m_vlm_name = re.match(r"^(?:ten\s*hang|san\s*pham|mat\s*hang)\s*[:\-]\s*(.+)$", norm_l.strip(), flags=re.IGNORECASE)
+            if m_vlm_name:
+                raw_after_colon = re.sub(r"^[^:]+:\s*", "", line.strip()).strip()
+                raw_after_colon = re.sub(r"^[A-Za-z]?\d{8,14}\s+", "", raw_after_colon).strip()
+                if len(raw_after_colon) >= 3 and not _is_unit_or_label_only(raw_after_colon):
+                    pending_item_name = raw_after_colon
+                    pending_original_price = None
+                continue
+
+            m_vlm_kv = re.search(
+                r"(?:sl|so\s*luong)\s*[:\-]?\s*(\d+(?:[\.,]\d+)?).*?(?:don\s*gia|gia\s*ban)\s*[:\-]?\s*([\d\.,]+).*?(?:thanh\s*tien|tong)\s*[:\-]?\s*([\d\.,]+)",
+                norm_l.strip(),
+                flags=re.IGNORECASE,
+            )
+            if m_vlm_kv and pending_item_name:
+                q_kv = float(m_vlm_kv.group(1).replace(",", "."))
+                u_kv = parse_currency(m_vlm_kv.group(2))
+                t_kv = parse_currency(m_vlm_kv.group(3))
+                if u_kv and t_kv and 500 <= u_kv < 500_000_000 and 500 <= t_kv < 500_000_000:
+                    data.items.append(
+                        ReceiptItem(
+                            item_name=_clean_item_name_tabular(pending_item_name),
+                            quantity=q_kv,
+                            original_price=pending_original_price,
+                            unit_price=u_kv,
+                            total_price=t_kv,
+                        )
+                    )
+                    pending_item_name = None
+                    pending_original_price = None
+                    continue
 
             if any(k in norm_l for k in excluded_item_kw) or any(
                 hdr in norm_l for hdr in ("hoa don ban hang", "hoa don thanh toan", "phieu thanh toan", "ten hang", "don gia", "thanh tien")
@@ -1081,6 +1131,10 @@ class RegexBaselineExtractor(BaseExtractor):
             if m_orig:
                 orig_v = parse_currency(m_orig.group(1))
                 if orig_v is not None and 500 <= orig_v < 500_000_000:
+                    if pending_item_name is None and data.items and data.items[-1].original_price is None and data.items[-1].unit_price:
+                        if orig_v >= data.items[-1].unit_price and orig_v <= data.items[-1].unit_price * 2.5:
+                            data.items[-1].original_price = orig_v
+                            continue
                     pending_original_price = orig_v
                 continue
             if re.match(r"^\d+(?:[\.,]\d+)?\s*(?:kg|g|gr|l|ml)\s*$", norm_l.strip(), flags=re.IGNORECASE):
@@ -1168,7 +1222,7 @@ class RegexBaselineExtractor(BaseExtractor):
                 and not any(
                     w in norm_l
                     for w in [
-                        "hoa don", "cong ty", "traphaco", "sai gon food", "stt", "ten hang",
+                        "hoa don", "cong ty", "stt", "ten hang",
                         "don vi", "thanh tien", "don gia", "so gd", "thu ngan", "quay",
                         "cam on", "hen gap lai", "minimart", "sieu thi", "cho ", "phuong ",
                         "quan ", "tinh ", "thanh pho", "khach hang", "thoi gian",
