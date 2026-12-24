@@ -10,6 +10,7 @@ Bao gồm:
 from __future__ import annotations
 
 import json
+import os
 import re
 import time
 import urllib.error
@@ -56,7 +57,7 @@ Chỉ trích xuất thông tin CÓ THẬT trong văn bản OCR đầu vào thàn
 Quy tắc BẮT BUỘC:
 1. CẤM TUYỆT ĐỐI tự bịa hoặc điền dữ liệu mẫu giả. Không thấy trong văn bản OCR -> trả về null.
 2. Mọi số tiền phải là số nguyên dương VNĐ (bỏ dấu chấm/phẩy hàng nghìn, đơn vị 'k' nhân 1000).
-3. Phân biệt rõ 'total_cost' (Tổng cộng tiền thanh toán / Phải trả) với 'Tiền khách đưa' và 'Tiền thừa'.
+3. Phân biệt rõ 'total_cost' (Tổng cộng tiền thanh toán / Phải trả) với 'Tiền khách đưa' và 'Tiền thừa'. TUYỆT ĐỐI KHÔNG lấy số điện thoại, Hotline (024..., 09..., 1800..., 1900...), Mã số thuế, Số hóa đơn hay Mã vạch làm total_cost/subtotal.
 4. Với hóa đơn GTGT nhiều dòng hàng, lấy dòng TỔNG CỘNG cuối bảng cho subtotal / vat_amount / total_cost, không lấy nhầm tiền của 1 mặt hàng đơn lẻ.
 5. Kiểm tra ràng buộc kế toán: subtotal - (discount or 0) + (vat_amount or 0) == total_cost.
 6. Hóa đơn siêu thị Việt Nam thường in 2 dòng/món (dòng trên: [Mã vạch 8-13 số] Tên hàng; dòng dưới: [Giá bán:] [SL] [ĐVT: GOI/HOP/CAI/CHAI/CHA...] [Đơn giá] [Thành tiền]). Phải lấy CHỮ TÊN HÀNG (bỏ mã vạch số ở đầu) ghép với số tiền ở dòng dưới; TUYỆT ĐỐI KHÔNG điền mã vạch toàn số hoặc ĐVT làm item_name.
@@ -364,18 +365,21 @@ class LLMExtractor(BaseExtractor):
             return self._local_nested_document_ai_inference(messages)
 
         if self.provider == "ollama":
-            # Dùng endpoint gốc /api/chat của Ollama để áp dụng đầy đủ repeat_penalty, num_ctx và keep_alive ngắn (tránh kẹt VRAM 4GB)
+            # Dùng endpoint gốc /api/chat của Ollama để áp dụng repeat_penalty, num_ctx động (2048/4096) và keep_alive hợp lý
             ollama_root = re.sub(r"/v1/?$", "", self.base_url.rstrip("/"))
             url = f"{ollama_root}/api/chat"
+            est_prompt_tokens = sum(len(str(m.get("content", ""))) for m in messages) // 3
+            dynamic_num_ctx = 2048 if est_prompt_tokens <= 950 else 4096
+            keep_alive_val = os.getenv("OLLAMA_KEEP_ALIVE", "3m").strip() or "3m"
             payload = {
                 "model": self.model,
                 "messages": messages,
                 "stream": False,
                 "format": "json",
-                "keep_alive": "20s",
+                "keep_alive": keep_alive_val,
                 "options": {
-                    "num_ctx": 4096,
-                    "num_predict": 1280,
+                    "num_ctx": dynamic_num_ctx,
+                    "num_predict": 1024 if dynamic_num_ctx == 2048 else 1280,
                     "temperature": 0.0,
                     "repeat_penalty": 1.15,
                     "repeat_last_n": 128,
@@ -460,7 +464,7 @@ class LLMExtractor(BaseExtractor):
                         "role": "assistant",
                         "content": (
                             "<reference_example_do_not_copy_numbers>\n"
-                            f"{ex.receipt_data.model_dump_json(indent=2)}\n"
+                            f"{ex.receipt_data.model_dump_json()}\n"
                             "</reference_example_do_not_copy_numbers>"
                         ),
                     }

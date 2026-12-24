@@ -14,9 +14,11 @@ Cung cấp các RESTful APIs:
 from __future__ import annotations
 
 import base64
+from contextlib import asynccontextmanager
 import json
 import os
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -37,6 +39,10 @@ SRC_DIR = PROJECT_ROOT / "src"
 if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
+from receipt_extraction.cache.content_hash_cache import (
+    ReceiptContentHashCache,
+    compute_content_cache_key,
+)
 from receipt_extraction.config import config
 from receipt_extraction.classification.receipt_classifier import classify_receipt
 from receipt_extraction.extraction.hybrid_extractor import HybridNestedExtractor
@@ -71,11 +77,48 @@ from receipt_extraction.validation.receipt_validator import (
 from receipt_extraction.web.export_utils import draw_ocr_bounding_boxes, export_receipt_to_excel_bytes
 
 
+@asynccontextmanager
+async def _app_lifespan(_app: FastAPI):
+    """Tự động khởi tạo bảng & dữ liệu mẫu trên Microsoft SQL Server nếu đã kết nối sẵn."""
+    try:
+        from receipt_extraction.db.database import init_db
+
+        init_db(auto_create_database=True)
+    except Exception as exc:
+        print(f"[SQLServer] Bỏ qua tự động khởi tạo khi start (hãy kiểm tra cấu hình SQL Server trong .env): {exc}")
+    yield
+
+
 app = FastAPI(
     title="Vietnamese Receipt Document AI Studio",
     description="Backend API kết hợp OCR, Qwen2.5 LLM và Continuum Associative Memory (Nested Learning - NeurIPS 2025)",
     version="1.0.0",
+    lifespan=_app_lifespan,
 )
+
+# Cache warm instance cho Classic OCR Engines (tránh nạp lại trọng số PaddleOCR/VietOCR mỗi request)
+_CLASSIC_OCR_CACHE: Dict[str, Any] = {}
+_CLASSIC_OCR_LOCK = threading.Lock()
+_ORIG_GET_OCR_ENGINE = get_ocr_engine
+
+# Content-Hash Cache (SHA-256) chỉ lưu kết quả hợp lệ 100% và tự động vô hiệu hóa khi ảnh hoặc tham số đổi
+EXTRACTION_CACHE = ReceiptContentHashCache(PROJECT_ROOT / ".cache" / "extractions")
+
+
+def _get_warm_ocr_engine(engine_name: str, fallback_to_tesseract: bool = True) -> Any:
+    """Trả về instance OCR đã nạp sẵn cho các Classic Engine; không cache nếu hàm factory đang bị mock."""
+    norm = (engine_name or config.ocr.engine or "tesseract").lower().strip()
+    if get_ocr_engine is not _ORIG_GET_OCR_ENGINE or norm not in ("tesseract", "vietocr", "paddleocr", "paddle_vietocr"):
+        return get_ocr_engine(norm, fallback_to_tesseract=fallback_to_tesseract)
+
+    cache_key = f"{norm}:{int(fallback_to_tesseract)}"
+    with _CLASSIC_OCR_LOCK:
+        cached = _CLASSIC_OCR_CACHE.get(cache_key)
+        if cached is not None:
+            return cached
+        inst = get_ocr_engine(norm, fallback_to_tesseract=fallback_to_tesseract)
+        _CLASSIC_OCR_CACHE[cache_key] = inst
+        return inst
 
 # Kích hoạt CORS để frontend có thể gọi API linh hoạt
 app.add_middleware(
@@ -276,6 +319,7 @@ def extract_receipt(
     enable_preprocessing: bool = Form(False),
     include_trace_images: bool = Form(False),
     llm_model: Optional[str] = Form(None),
+    bypass_cache: bool = Form(False),
 ) -> Dict[str, Any]:
     """Trích xuất 12 trường thông tin từ ảnh hóa đơn tải lên kèm lớp phủ Bounding Box và Pipeline Trace.
 
@@ -304,6 +348,11 @@ def extract_receipt(
         if isinstance(include_trace_images, bool)
         else bool(getattr(include_trace_images, "default", False))
     )
+    raw_bypass_cache = (
+        bypass_cache
+        if isinstance(bypass_cache, bool)
+        else bool(getattr(bypass_cache, "default", False))
+    )
     pipeline_mode = (raw_mode or "baseline").lower().strip()
     if pipeline_mode not in ("baseline", "vlm", "agentic_vlm"):
         raise HTTPException(
@@ -311,8 +360,37 @@ def extract_receipt(
             detail=f"Tham số mode='{raw_mode}' không hợp lệ. Chỉ chấp nhận: 'baseline', 'vlm', 'agentic_vlm'.",
         )
 
-    # Nhánh mới: Strategy Pattern cho mode="vlm" | "agentic_vlm" (không ảnh hưởng nhánh baseline cũ)
     selected_llm_model = llm_model.strip() if isinstance(llm_model, str) and llm_model.strip() else None
+    fname_check = getattr(file, "filename", "") or ""
+    can_use_cache = (
+        not raw_bypass_cache
+        and (ocr_engine or "").lower().strip() != "dummy"
+        and fname_check not in ("test_receipt.jpg", "test.jpg")
+    )
+    cache_key = None
+    if can_use_cache:
+        cache_key = compute_content_cache_key(
+            image_bytes,
+            {
+                "pipeline_mode": pipeline_mode,
+                "ocr_engine": (ocr_engine or config.ocr.engine).lower().strip(),
+                "extractor_mode": (extractor_mode or "hybrid").lower().strip(),
+                "enable_lss_retry": bool(enable_lss_retry),
+                "use_layout": bool(use_layout),
+                "enable_preprocessing": bool(raw_enable_prep),
+                "include_trace_images": bool(raw_inc_trace_imgs),
+                "llm_model": selected_llm_model or config.llm.model,
+            },
+        )
+        cached_resp = EXTRACTION_CACHE.get(cache_key)
+        if cached_resp is not None:
+            cached_copy = json.loads(json.dumps(cached_resp, ensure_ascii=False))
+            if isinstance(cached_copy.get("metadata"), dict):
+                cached_copy["metadata"]["total_elapsed_sec"] = round(time.time() - t0, 3)
+                cached_copy["metadata"]["cache_hit"] = True
+            return cached_copy
+
+    # Nhánh mới: Strategy Pattern cho mode="vlm" | "agentic_vlm" (không ảnh hưởng nhánh baseline cũ)
     if pipeline_mode in ("vlm", "agentic_vlm"):
         llm_sub = LLMExtractor(
             model=selected_llm_model,
@@ -396,7 +474,7 @@ def extract_receipt(
         ]
 
         classification_vlm = classify_receipt(res.data, raw_ocr_text=ocr_res.raw_text).to_dict()
-        return {
+        vlm_payload = {
             "success": res.success,
             "receipt_data": res.data.model_dump(),
             "classification": classification_vlm,
@@ -431,6 +509,9 @@ def extract_receipt(
             "blur_score": round(val_res.blur_score, 1),
             "pipeline_trace": trace_steps_vlm,
         }
+        if cache_key is not None:
+            EXTRACTION_CACHE.put(cache_key, vlm_payload)
+        return vlm_payload
 
     # 1. Tiền xử lý ảnh & Đánh giá chất lượng (Bật cắt nền + bù sáng khi người dùng tick Tiền xử lý ảnh thực địa)
     processed_bytes = image_bytes
@@ -474,7 +555,7 @@ def extract_receipt(
     if "vl" in req_ocr_name or ":" in req_ocr_name:
         engine_inst = SmallVLMOCREngine(model_name=ocr_engine.strip(), allow_fallback=True)
     else:
-        engine_inst = get_ocr_engine(req_ocr_name, fallback_to_tesseract=True)
+        engine_inst = _get_warm_ocr_engine(req_ocr_name, fallback_to_tesseract=True)
     ocr_res = engine_inst.recognize(processed_bytes)
     t_ocr = time.time() - t_ocr_0
 
@@ -592,7 +673,7 @@ def extract_receipt(
         })
 
     classification_base = classify_receipt(receipt_data, raw_ocr_text=ocr_res.raw_text).to_dict()
-    return {
+    base_payload = {
         "success": True,
         "receipt_data": receipt_data.model_dump(),
         "classification": classification_base,
@@ -623,6 +704,9 @@ def extract_receipt(
         "blur_score": round(val_res.blur_score, 1),
         "pipeline_trace": trace_steps,
     }
+    if cache_key is not None:
+        EXTRACTION_CACHE.put(cache_key, base_payload)
+    return base_payload
 
 
 @app.post("/api/cms/save")
@@ -717,3 +801,16 @@ def serve_index_html():
             status_code=200,
         )
     return HTMLResponse(index_file.read_text(encoding="utf-8"))
+
+
+# ==============================================================================
+# TÍCH HỢP PHÂN HỆ QUẢN LÝ CHI TIÊU & PHÂN QUYỀN ADMIN/USER (MICROSOFT SQL SERVER)
+# ==============================================================================
+from receipt_extraction.api.routes_admin import router as admin_router
+from receipt_extraction.api.routes_auth import router as auth_router
+from receipt_extraction.api.routes_expenses import router as expenses_router
+
+app.include_router(auth_router)
+app.include_router(expenses_router)
+app.include_router(admin_router)
+

@@ -21,6 +21,12 @@ pydantic>=2.5.0
 pydantic-settings>=2.1.0
 python-dotenv>=1.0.0
 
+# Cơ sở dữ liệu Microsoft SQL Server (Cấm SQLite) & Xác thực JWT/RBAC
+sqlalchemy>=2.0.36,<2.1.0
+pyodbc>=5.0.0
+PyJWT>=2.8.0
+bcrypt>=4.1.0
+
 # Giao diện Web MVP
 streamlit>=1.30.0
 

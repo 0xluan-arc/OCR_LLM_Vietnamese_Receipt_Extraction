@@ -159,6 +159,33 @@ def _encode_image_to_base64_uri(img: np.ndarray) -> Optional[str]:
         return None
 
 
+def _is_hallucinated_zoom_text(zoom_text: str) -> bool:
+    """Chặn VLM tự bịa hóa đơn mẫu trên vùng crop mờ/trống (vd: 'Sản phẩm A: 100.000', '0987654321')."""
+    txt = (zoom_text or "").strip()
+    if not txt:
+        return True
+    low = txt.lower()
+    synthetic_markers = (
+        "sản phẩm a",
+        "san pham a",
+        "sản phẩm b",
+        "san pham b",
+        "sản phẩm c",
+        "san pham c",
+        "0987654321",
+        "0123456789",
+        "123456789",
+        "tên cửa hàng",
+        "ví dụ:",
+    )
+    if any(m in low for m in synthetic_markers):
+        return True
+    # Một vùng crop 1 dòng không thể dài quá 350 ký tự trừ khi VLM bị lặp chữ / tự bịa cả tờ hóa đơn
+    if len(txt) > 350:
+        return True
+    return False
+
+
 def _build_zoom_merged_ocr_result(
     base_ocr: OCRResult,
     zoom_entries: List[Tuple[ValidationAnomaly, str]],
@@ -174,7 +201,7 @@ def _build_zoom_merged_ocr_result(
 
     for anomaly, zoom_text in zoom_entries:
         clean_z = (zoom_text or "").strip()
-        if clean_z:
+        if clean_z and not _is_hallucinated_zoom_text(clean_z):
             notes.append(f"[ĐỌC LẠI VÙNG ZOOM ({anomaly.field_name or anomaly.code})]: {clean_z}")
             for zln in clean_z.splitlines():
                 if zln.strip():
@@ -382,8 +409,11 @@ class AgenticSelfCorrectingPipeline:
 
         # Nếu Lượt 1 đã hợp lệ và không có dị thường -> dừng ngay (0 retry)
         while (not best_valid or len(anomalies) > 0) and retries_done < self.loop_config.max_retries:
-            # Lọc các anomaly có suspect_bboxes (ưu tiên ERROR & lỗi toán học trước)
+            # Lọc các anomaly có suspect_bboxes; ưu tiên lỗi tài chính/mặt hàng trước, bỏ qua LOW_OCR_CONFIDENCE nếu đã có lỗi nghiệp vụ
             actionable_anomalies = [a for a in anomalies if a.suspect_bboxes]
+            non_conf = [a for a in actionable_anomalies if a.code != "LOW_OCR_CONFIDENCE"]
+            if non_conf:
+                actionable_anomalies = non_conf
             if not actionable_anomalies:
                 break
 
@@ -391,8 +421,8 @@ class AgenticSelfCorrectingPipeline:
             zoom_entries: List[Tuple[ValidationAnomaly, str]] = []
             step_records: List[Dict[str, Any]] = []
 
-            # Cắt & Re-OCR tối đa 3 vùng nghi vấn quan trọng nhất trong mỗi lượt
-            for anom in actionable_anomalies[:3]:
+            # Cắt & Re-OCR tối đa 2 vùng nghi vấn quan trọng nhất trong mỗi lượt (giảm độ trễ và tránh nhiễu)
+            for anom in actionable_anomalies[:2]:
                 proc_bbox = anom.suspect_bboxes[0]
                 crop_img, orig_bbox = mapper.crop_from_original(
                     orig_img,
@@ -408,7 +438,9 @@ class AgenticSelfCorrectingPipeline:
                     zoom_res = zoom_eng.recognize(crop_input, is_zoom_crop=True)
                 except TypeError:
                     zoom_res = zoom_eng.recognize(crop_input)
-                zoom_text = (zoom_res.raw_text or zoom_res.markdown_text or "").strip()
+                raw_zoom_text = (zoom_res.raw_text or zoom_res.markdown_text or "").strip()
+                zoom_hallucinated = _is_hallucinated_zoom_text(raw_zoom_text)
+                zoom_text = "" if zoom_hallucinated else raw_zoom_text
                 zoom_entries.append((anom, zoom_text))
 
                 rec: Dict[str, Any] = {
@@ -419,7 +451,7 @@ class AgenticSelfCorrectingPipeline:
                     "processed_bbox": list(proc_bbox),
                     "original_bbox": list(orig_bbox),
                     "used_fallback_region": anom.used_fallback_region,
-                    "zoom_ocr_text": zoom_text,
+                    "zoom_ocr_text": "[ĐÃ CHẶN ẢO GIÁC VLM]" if zoom_hallucinated else zoom_text,
                     "score_before": best_score,
                 }
                 if inc_imgs:
@@ -448,8 +480,16 @@ class AgenticSelfCorrectingPipeline:
             )
             cand_score = score_extraction_state(cand_issues, cand_data)
 
-            # Ràng buộc 1 (Best-State Rollback): Chỉ chấp nhận nếu điểm phạt GIẢM rõ rệt!
-            if cand_score < best_score:
+            # Ràng buộc 1 (Best-State Rollback nghiêm ngặt đa tiêu chí):
+            # Chỉ chấp nhận khi SỐ LỖI THỰC SỰ GIẢM hoặc cải thiện rõ rệt (>= 0.5 điểm),
+            # tránh chấp nhận trạng thái ảo giác chỉ hơn 0.02 điểm nhờ điền bừa subtotal/VAT!
+            best_act_cnt = sum(1 for i in best_issues if i.severity in (ValidationSeverity.ERROR, ValidationSeverity.WARNING))
+            cand_act_cnt = sum(1 for i in cand_issues if i.severity in (ValidationSeverity.ERROR, ValidationSeverity.WARNING))
+            is_genuine_improvement = (
+                (cand_act_cnt < best_act_cnt and cand_score < best_score)
+                or (cand_act_cnt == best_act_cnt and cand_score <= best_score - 0.5)
+            )
+            if is_genuine_improvement:
                 best_data = cand_data
                 best_evidence = cand_evidence
                 best_issues = cand_issues
@@ -462,7 +502,7 @@ class AgenticSelfCorrectingPipeline:
                     rec["accepted"] = True
                     rec["rolled_back"] = False
             else:
-                # Lượt tự sửa làm tệ hơn hoặc không cải thiện -> giữ nguyên trạng thái tốt nhất!
+                # Lượt tự sửa làm tệ hơn hoặc không cải thiện thực chất -> Rollback về trạng thái tốt nhất!
                 rollbacks += 1
                 for rec in step_records:
                     rec["score_after"] = cand_score

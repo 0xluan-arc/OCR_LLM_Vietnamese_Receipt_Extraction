@@ -23,12 +23,13 @@ class ReceiptItem(BaseModel):
     """Một dòng hàng trong danh sách mặt hàng hóa đơn."""
     item_name: str = Field(description="Tên sản phẩm hoặc dịch vụ")
     quantity: Optional[float] = Field(default=1.0, description="Số lượng mua")
-    unit_price: Optional[int] = Field(default=None, description="Đơn giá (VND)")
+    original_price: Optional[int] = Field(default=None, description="Giá gốc / Giá đăng ký / Giá niêm yết trước giảm (VND)")
+    unit_price: Optional[int] = Field(default=None, description="Đơn giá thực bán (VND)")
     total_price: Optional[int] = Field(default=None, description="Thành tiền (VND)")
 
 
 class ReceiptData(BaseModel):
-    """Dữ liệu hóa đơn có cấu trúc hoàn chỉnh (12 trường thông tin chuẩn)."""
+    """Dữ liệu hóa đơn có cấu trúc hoàn chỉnh (12 trường thông tin chuẩn + trường thanh toán mở rộng)."""
     seller_name: Optional[str] = Field(default=None, description="Tên cửa hàng / Đơn vị bán hàng")
     seller_address: Optional[str] = Field(default=None, description="Địa chỉ cửa hàng")
     seller_phone: Optional[str] = Field(default=None, description="Số điện thoại cửa hàng")
@@ -44,6 +45,8 @@ class ReceiptData(BaseModel):
     vat_amount: Optional[int] = Field(default=None, description="Tiền thuế VAT (VND)")
     total_cost: Optional[int] = Field(default=None, description="Tổng tiền thanh toán cuối cùng (VND)")
     payment_method: Optional[str] = Field(default=None, description="Hình thức thanh toán (Tiền mặt, Chuyển khoản, Thẻ...)")
+    cash_received: Optional[int] = Field(default=None, description="Tiền khách đưa / Tiền khách trả (VND)")
+    change_returned: Optional[int] = Field(default=None, description="Tiền thối lại / Tiền trả lại cho khách (VND)")
 
     def to_mc_ocr_dict(self) -> Dict[str, Optional[str]]:
         """Trả về 4 trường chuẩn của MC-OCR 2021 để dùng chung bộ chấm điểm."""

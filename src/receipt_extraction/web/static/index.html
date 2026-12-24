@@ -115,10 +115,125 @@
         }
         body.dark-mode select,
         body.dark-mode input[type="text"],
-        body.dark-mode input[type="number"] {
+        body.dark-mode input[type="number"],
+        body.dark-mode input[type="month"],
+        body.dark-mode input[type="email"],
+        body.dark-mode input[type="password"] {
             background-color: #0f172a !important;
             color: #f8fafc !important;
             border-color: #334155 !important;
+        }
+        body.dark-mode input[type="month"]::-webkit-calendar-picker-indicator {
+            filter: invert(0.85);
+        }
+        body.dark-mode tr:hover,
+        body.dark-mode .hover\:bg-slate-50:hover {
+            background-color: rgba(51, 65, 85, 0.42) !important;
+        }
+        body.dark-mode .bg-slate-200 {
+            background-color: #334155 !important;
+        }
+        /* Fix chói màu pastel trắng trong Dark Mode cho toàn bộ badge & nút thao tác */
+        body.dark-mode .bg-emerald-50 {
+            background-color: rgba(16, 185, 129, 0.14) !important;
+            border-color: rgba(16, 185, 129, 0.28) !important;
+        }
+        body.dark-mode .text-emerald-700,
+        body.dark-mode .text-emerald-800 {
+            color: #6ee7b7 !important;
+        }
+        body.dark-mode .bg-amber-50 {
+            background-color: rgba(245, 158, 11, 0.14) !important;
+            border-color: rgba(245, 158, 11, 0.28) !important;
+        }
+        body.dark-mode .text-amber-700,
+        body.dark-mode .text-amber-800 {
+            color: #fcd34d !important;
+        }
+        body.dark-mode .bg-rose-50 {
+            background-color: rgba(244, 63, 94, 0.14) !important;
+            border-color: rgba(244, 63, 94, 0.28) !important;
+        }
+        body.dark-mode .text-rose-700,
+        body.dark-mode .text-rose-600 {
+            color: #fda4af !important;
+        }
+        body.dark-mode .bg-blue-50,
+        body.dark-mode .bg-indigo-50 {
+            background-color: rgba(59, 130, 246, 0.14) !important;
+            border-color: rgba(59, 130, 246, 0.28) !important;
+        }
+        body.dark-mode .text-primary-700,
+        body.dark-mode .text-indigo-700 {
+            color: #93c5fd !important;
+        }
+        body.dark-mode .bg-rose-100 {
+            background-color: rgba(244, 63, 94, 0.18) !important;
+        }
+        body.dark-mode .bg-blue-100 {
+            background-color: rgba(59, 130, 246, 0.18) !important;
+        }
+        body.dark-mode .exp-del-btn {
+            color: #94a3b8 !important;
+        }
+        body.dark-mode .exp-del-btn:hover {
+            background-color: rgba(244, 63, 94, 0.16) !important;
+            color: #fda4af !important;
+        }
+        .exp-del-btn {
+            padding: 0.3rem 0.55rem;
+            border-radius: 0.45rem;
+            color: #64748b;
+            font-size: 0.72rem;
+            font-weight: 500;
+            transition: all 0.15s ease;
+        }
+        .exp-del-btn:hover {
+            background-color: #fff1f2;
+            color: #be123c;
+        }
+        body.dark-mode .btn-logout-pro {
+            background-color: rgba(244, 63, 94, 0.12) !important;
+            border-color: rgba(244, 63, 94, 0.30) !important;
+            color: #fda4af !important;
+        }
+        body.dark-mode .btn-logout-pro:hover {
+            background-color: rgba(244, 63, 94, 0.22) !important;
+            border-color: rgba(251, 113, 133, 0.5) !important;
+            color: #ffe4e6 !important;
+        }
+        body.dark-mode .user-profile-pill {
+            background-color: rgba(30, 41, 59, 0.85) !important;
+            border-color: #334155 !important;
+        }
+        body.dark-mode .pro-card {
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35), 0 4px 16px rgba(2, 6, 23, 0.25);
+        }
+        .pro-card {
+            box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 14px rgba(15, 23, 42, 0.03);
+            transition: border-color 0.15s ease, box-shadow 0.15s ease;
+        }
+        .pro-card:hover {
+            box-shadow: 0 2px 6px rgba(15, 23, 42, 0.06), 0 8px 20px rgba(15, 23, 42, 0.05);
+        }
+        .btn-logout-pro {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.35rem;
+            padding: 0.38rem 0.72rem;
+            border-radius: 0.55rem;
+            font-size: 0.75rem;
+            font-weight: 600;
+            background-color: #fff1f2;
+            border: 1px solid #fecdd3;
+            color: #be123c;
+            transition: all 0.15s ease;
+            white-space: nowrap;
+        }
+        .btn-logout-pro:hover {
+            background-color: #ffe4e6;
+            border-color: #fda4af;
+            color: #9f1239;
         }
         body.dark-mode .tab-active {
             color: #60a5fa;
@@ -172,56 +287,301 @@
         body.dark-mode .scan-corner {
             border-color: #60a5fa;
         }
+        /* ===================================================================== */
+        /* AUTH PAGE — NỀN XANH TRẮNG CHUYỂN ĐỘNG DỊU MẮT & CARD KÍNH MỜ SẠCH    */
+        /* ===================================================================== */
+        @keyframes meshDriftA {
+            0%, 100% { transform: translate(0%, 0%) scale(1); }
+            50% { transform: translate(14%, 10%) scale(1.08); }
+        }
+        @keyframes meshDriftB {
+            0%, 100% { transform: translate(0%, 0%) scale(1); }
+            50% { transform: translate(-14%, -8%) scale(1.12); }
+        }
+        @keyframes meshDriftC {
+            0%, 100% { transform: translate(0%, 0%) scale(1); }
+            50% { transform: translate(10%, -12%) scale(1.06); }
+        }
+        #auth-modal {
+            background: linear-gradient(135deg, #f3f8ff 0%, #ffffff 50%, #edf5ff 100%) !important;
+            color: #1e293b !important;
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+        }
+        #auth-modal .auth-bg-layer {
+            position: fixed;
+            inset: 0;
+            overflow: hidden;
+            pointer-events: none;
+            z-index: 0;
+        }
+        #auth-modal .auth-blob {
+            position: absolute;
+            border-radius: 9999px;
+            filter: blur(85px);
+            opacity: 0.65;
+            will-change: transform;
+        }
+        #auth-modal .auth-blob-1 {
+            width: 520px;
+            height: 520px;
+            top: -120px;
+            left: -100px;
+            background: radial-gradient(circle, #bfdbfe 0%, #dbeafe 60%, transparent 100%);
+            animation: meshDriftA 18s ease-in-out infinite;
+        }
+        #auth-modal .auth-blob-2 {
+            width: 560px;
+            height: 560px;
+            bottom: -150px;
+            right: -120px;
+            background: radial-gradient(circle, #bae6fd 0%, #e0f2fe 60%, transparent 100%);
+            animation: meshDriftB 22s ease-in-out infinite;
+        }
+        #auth-modal .auth-blob-3 {
+            width: 420px;
+            height: 420px;
+            top: 32%;
+            left: 55%;
+            background: radial-gradient(circle, #ccfbf1 0%, #e0f2fe 65%, transparent 100%);
+            opacity: 0.5;
+            animation: meshDriftC 25s ease-in-out infinite;
+        }
+        #auth-modal .auth-card {
+            background: rgba(255, 255, 255, 0.84) !important;
+            backdrop-filter: blur(18px);
+            -webkit-backdrop-filter: blur(18px);
+            border: 1px solid rgba(255, 255, 255, 0.92) !important;
+            border-radius: 16px;
+            box-shadow: 0 12px 36px -8px rgba(30, 64, 175, 0.10), 0 2px 8px rgba(15, 23, 42, 0.04);
+        }
+        #auth-modal .auth-title {
+            color: #0f172a !important;
+        }
+        #auth-modal .auth-label {
+            color: #334155 !important;
+        }
+        #auth-modal .auth-muted {
+            color: #64748b !important;
+        }
+        #auth-modal .auth-link {
+            color: #1d4ed8 !important;
+            font-weight: 600;
+            text-decoration: none;
+        }
+        #auth-modal .auth-link:hover {
+            color: #1e40af !important;
+            text-decoration: underline;
+        }
+        #auth-modal .auth-back-pill {
+            background: rgba(255, 255, 255, 0.72) !important;
+            backdrop-filter: blur(8px);
+            border: 1px solid rgba(203, 213, 225, 0.7) !important;
+            color: #334155 !important;
+        }
+        #auth-modal .auth-back-pill:hover {
+            background: #ffffff !important;
+            color: #0f172a !important;
+        }
+        #auth-modal .auth-input {
+            width: 100%;
+            height: 42px;
+            border-radius: 9px;
+            border: 1px solid #cbd5e1 !important;
+            background-color: rgba(255, 255, 255, 0.92) !important;
+            color: #0f172a !important;
+            font-size: 0.875rem;
+            padding: 0 0.85rem;
+            transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+        }
+        #auth-modal .auth-input::placeholder {
+            color: #94a3b8 !important;
+        }
+        #auth-modal .auth-input:hover {
+            border-color: #94a3b8 !important;
+        }
+        #auth-modal .auth-input:focus {
+            outline: none;
+            background-color: #ffffff !important;
+            border-color: #3b82f6 !important;
+            box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.14) !important;
+        }
+        #auth-modal .auth-btn-primary {
+            width: 100%;
+            height: 43px;
+            border-radius: 9px;
+            background: linear-gradient(135deg, #1e3a5f 0%, #2563eb 100%) !important;
+            color: #ffffff !important;
+            font-size: 0.89rem;
+            font-weight: 600;
+            box-shadow: 0 4px 14px rgba(37, 99, 235, 0.22);
+            transition: filter 0.15s ease, transform 0.12s ease;
+        }
+        #auth-modal .auth-btn-primary:hover {
+            filter: brightness(1.06);
+        }
+        #auth-modal .auth-btn-primary:active {
+            transform: scale(0.99);
+        }
+        #auth-modal .auth-divider {
+            border-color: rgba(226, 232, 240, 0.9) !important;
+        }
+        /* Đồng bộ chế độ TỐI (Dark Mode) theo nút Sáng/Tối ở trang chủ */
+        body.dark-mode #auth-modal {
+            background: linear-gradient(135deg, #0b1120 0%, #0f172a 50%, #0c1629 100%) !important;
+            color: #e2e8f0 !important;
+        }
+        body.dark-mode #auth-modal .auth-blob-1 {
+            background: radial-gradient(circle, rgba(37, 99, 235, 0.34) 0%, rgba(29, 78, 216, 0.14) 60%, transparent 100%);
+            opacity: 0.75;
+        }
+        body.dark-mode #auth-modal .auth-blob-2 {
+            background: radial-gradient(circle, rgba(14, 165, 233, 0.28) 0%, rgba(2, 132, 199, 0.12) 60%, transparent 100%);
+            opacity: 0.7;
+        }
+        body.dark-mode #auth-modal .auth-blob-3 {
+            background: radial-gradient(circle, rgba(20, 184, 166, 0.22) 0%, rgba(15, 118, 110, 0.08) 65%, transparent 100%);
+            opacity: 0.6;
+        }
+        body.dark-mode #auth-modal .auth-card {
+            background: rgba(15, 23, 42, 0.78) !important;
+            border: 1px solid rgba(148, 163, 184, 0.18) !important;
+            box-shadow: 0 18px 44px -10px rgba(2, 6, 23, 0.65);
+        }
+        body.dark-mode #auth-modal .auth-title {
+            color: #f8fafc !important;
+        }
+        body.dark-mode #auth-modal .auth-label {
+            color: #cbd5e1 !important;
+        }
+        body.dark-mode #auth-modal .auth-muted {
+            color: #94a3b8 !important;
+        }
+        body.dark-mode #auth-modal .auth-link {
+            color: #60a5fa !important;
+        }
+        body.dark-mode #auth-modal .auth-link:hover {
+            color: #93c5fd !important;
+        }
+        body.dark-mode #auth-modal .auth-back-pill {
+            background: rgba(30, 41, 59, 0.72) !important;
+            border: 1px solid rgba(71, 85, 105, 0.6) !important;
+            color: #cbd5e1 !important;
+        }
+        body.dark-mode #auth-modal .auth-back-pill:hover {
+            background: rgba(51, 65, 85, 0.9) !important;
+            color: #f8fafc !important;
+        }
+        body.dark-mode #auth-modal .auth-input {
+            background-color: rgba(30, 41, 59, 0.88) !important;
+            border-color: #334155 !important;
+            color: #f8fafc !important;
+        }
+        body.dark-mode #auth-modal .auth-input::placeholder {
+            color: #64748b !important;
+        }
+        body.dark-mode #auth-modal .auth-input:hover {
+            border-color: #475569 !important;
+        }
+        body.dark-mode #auth-modal .auth-input:focus {
+            background-color: #1e293b !important;
+            border-color: #60a5fa !important;
+            box-shadow: 0 0 0 3px rgba(96, 165, 250, 0.2) !important;
+        }
+        body.dark-mode #auth-modal .auth-btn-primary {
+            background: linear-gradient(135deg, #2563eb 0%, #3b82f6 100%) !important;
+            color: #ffffff !important;
+            box-shadow: 0 4px 16px rgba(37, 99, 235, 0.35);
+        }
+        body.dark-mode #auth-modal .auth-divider {
+            border-color: rgba(51, 65, 85, 0.8) !important;
+        }
+        /* Custom Pro Confirm Dialog (Light & Dark Mode) */
+        #confirm-dialog .confirm-card {
+            background: #ffffff;
+            border: 1px solid #e2e8f0;
+            box-shadow: 0 20px 50px -12px rgba(15, 23, 42, 0.25);
+        }
+        body.dark-mode #confirm-dialog .confirm-card {
+            background: #1e293b !important;
+            border-color: #334155 !important;
+            box-shadow: 0 24px 60px -12px rgba(2, 6, 23, 0.75);
+        }
+        body.dark-mode #confirm-dialog .confirm-cancel-btn {
+            background-color: #0f172a !important;
+            border-color: #334155 !important;
+            color: #cbd5e1 !important;
+        }
+        body.dark-mode #confirm-dialog .confirm-cancel-btn:hover {
+            background-color: #334155 !important;
+            color: #f8fafc !important;
+        }
     </style>
 </head>
 <body class="min-h-screen flex flex-col custom-scroll">
 
-    <!-- ENTERPRISE TOP NAVIGATION BAR -->
-    <header class="bg-white border-b border-slate-200 sticky top-0 z-50">
-        <div class="max-w-[1680px] mx-auto px-5 h-14 flex items-center justify-between gap-4">
+    <!-- ENTERPRISE TOP NAVIGATION BAR (PRO MANAGEMENT LAYOUT) -->
+    <header class="bg-white/95 backdrop-blur-md border-b border-slate-200 sticky top-0 z-50">
+        <div class="max-w-[1680px] mx-auto px-5 h-16 flex items-center justify-between gap-4">
             <!-- Brand Mark & Name -->
             <div class="flex items-center gap-3 shrink-0">
-                <img src="/static/favicon.svg" alt="VietReceipt OCR" class="w-8 h-8 rounded-lg">
+                <img src="/static/favicon.svg" alt="VietReceipt OCR" class="w-9 h-9 rounded-xl shadow-sm">
                 <div class="leading-tight">
-                    <div class="text-sm font-bold text-slate-900 tracking-tight flex items-center gap-2">
-                        <span>VietReceipt OCR</span>
-                        <span class="text-[10px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200">v2.6</span>
+                    <div class="text-sm font-bold text-slate-900 tracking-tight flex items-center gap-2 whitespace-nowrap">
+                        <span>VietReceipt</span>
+                        <span class="text-[10px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200/80">Pro v2.6</span>
                     </div>
-                    <p class="text-[11px] text-slate-500">Hệ thống Bóc tách Hóa đơn Bán lẻ Việt Nam</p>
+                    <p class="text-[11px] text-slate-500 hidden xl:block whitespace-nowrap">Quản lý Hóa đơn &amp; Chi tiêu Thông minh</p>
                 </div>
             </div>
 
-            <!-- Underline Navigation Tabs -->
-            <nav class="flex items-center gap-6 h-full text-xs">
-                <button id="tab-btn-studio" class="tab-active h-full inline-flex items-center gap-2 px-1 transition">
-                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+            <!-- Single-Line Navigation Tabs (No Wrapping) -->
+            <nav class="flex items-center gap-1 lg:gap-2 h-full text-xs overflow-x-auto no-scrollbar">
+                <button id="tab-btn-studio" class="tab-active h-full inline-flex items-center gap-2 px-3 whitespace-nowrap shrink-0 transition">
+                    <svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
                     </svg>
                     <span>Trích xuất chứng từ</span>
                 </button>
-                <button id="tab-btn-benchmarks" class="tab-inactive h-full inline-flex items-center gap-2 px-1 transition">
-                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                <button id="tab-btn-benchmarks" class="tab-inactive h-full inline-flex items-center gap-2 px-3 whitespace-nowrap shrink-0 transition">
+                    <svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
                     </svg>
                     <span>Đối chứng thực nghiệm</span>
                 </button>
+                <button id="tab-btn-expenses" class="tab-inactive h-full inline-flex items-center gap-2 px-3 whitespace-nowrap shrink-0 transition">
+                    <svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                    <span>Sổ chi tiêu</span>
+                </button>
+                <button id="tab-btn-admin" class="hidden tab-inactive h-full inline-flex items-center gap-2 px-3 whitespace-nowrap shrink-0 transition">
+                    <svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
+                    </svg>
+                    <span>Quản trị hệ thống</span>
+                </button>
             </nav>
 
-            <!-- Compact System Status -->
-            <div class="hidden md:flex items-center gap-3 text-[11px] text-slate-600 shrink-0">
-                <div id="status-ollama" class="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-slate-50 border border-slate-200">
-                    <span id="status-ollama-dot" class="w-1.5 h-1.5 rounded-full bg-slate-400"></span>
-                    <span>LLM: <strong id="status-ollama-model" class="text-slate-800">đang kiểm tra...</strong></span>
+            <!-- Right Control Cluster: Compact Telemetry + Theme + Account Bar -->
+            <div class="flex items-center gap-2.5 text-[11px] text-slate-600 shrink-0">
+                <!-- Telemetry Pill (Desktop Wide) -->
+                <div class="hidden 2xl:flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200/90">
+                    <div id="status-ollama" class="flex items-center gap-1.5" title="Mô hình LLM đang kết nối">
+                        <span id="status-ollama-dot" class="w-2 h-2 rounded-full bg-slate-400"></span>
+                        <strong id="status-ollama-model" class="text-slate-800 max-w-[125px] truncate">đang kiểm tra...</strong>
+                    </div>
+                    <span class="text-slate-300">|</span>
+                    <div id="status-ocr" title="Động cơ OCR đang chọn">
+                        <strong id="cur-ocr-label" class="text-slate-800">Tesseract 5</strong>
+                    </div>
+                    <span class="text-slate-300">|</span>
+                    <div id="status-cms" class="font-mono text-[10px]" title="Bộ nhớ CMS &amp; Chuẩn ma trận Delta">
+                        CMS <strong id="cms-episodes-count" class="text-slate-900">10</strong> &middot; &Vert;<b>M</b><sub>t</sub>&Vert; <strong id="cms-matrix-norm" class="text-slate-900">1.42</strong>
+                    </div>
                 </div>
-                <div id="status-ocr" class="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-slate-50 border border-slate-200">
-                    <span>OCR: <strong id="cur-ocr-label" class="text-slate-800">Tesseract 5</strong></span>
-                </div>
-                <div id="status-cms" class="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-slate-50 border border-slate-200 font-mono">
-                    <span>CMS: <strong id="cms-episodes-count" class="text-slate-900">10</strong></span>
-                    <span class="text-slate-400">|</span>
-                    <span>&Vert;<b>M</b><sub>t</sub>&Vert;: <strong id="cms-matrix-norm" class="text-slate-900">1.42</strong></span>
-                </div>
-                <button id="btn-toggle-theme" type="button" title="Chuyển giao diện Sáng / Tối" class="p-1.5 rounded-md bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-600 transition">
+
+                <!-- Theme Toggle -->
+                <button id="btn-toggle-theme" type="button" title="Chuyển giao diện Sáng / Tối" class="w-9 h-9 inline-flex items-center justify-center rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-600 transition shrink-0">
                     <svg id="icon-moon" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" />
                     </svg>
@@ -229,6 +589,31 @@
                         <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z" />
                     </svg>
                 </button>
+
+                <!-- Guest Login Button -->
+                <button id="btn-open-auth" type="button" class="inline-flex items-center gap-1.5 px-3.5 h-9 rounded-lg bg-primary-600 hover:bg-primary-700 text-white text-xs font-semibold shadow-sm transition whitespace-nowrap">
+                    <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M11 16l-4-4m0 0l4-4m-4 4h14m-5 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h7a3 3 0 013 3v1" />
+                    </svg>
+                    <span>Đăng nhập</span>
+                </button>
+
+                <!-- Authenticated Account Bar + Proper Logout Button -->
+                <div id="auth-user-chip" class="hidden flex items-center gap-2">
+                    <div class="user-profile-pill flex items-center gap-2.5 pl-1.5 pr-3 h-9 rounded-lg bg-slate-50 border border-slate-200">
+                        <div id="auth-user-avatar" class="w-6 h-6 rounded-md bg-primary-600 text-white text-[11px] font-bold flex items-center justify-center shrink-0">A</div>
+                        <div class="flex items-center gap-1.5 min-w-0">
+                            <strong id="auth-user-name" class="text-xs font-semibold text-slate-800 max-w-[140px] truncate">User</strong>
+                            <span id="auth-user-role" class="px-1.5 py-0.5 rounded text-[9px] font-bold tracking-wide bg-blue-100 text-blue-700 shrink-0">USER</span>
+                        </div>
+                    </div>
+                    <button id="btn-logout" type="button" title="Đăng xuất khỏi tài khoản" class="btn-logout-pro h-9">
+                        <svg class="w-3.5 h-3.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
+                        </svg>
+                        <span>Đăng xuất</span>
+                    </button>
+                </div>
             </div>
         </div>
     </header>
@@ -389,6 +774,22 @@
                 </div>
             </div>
 
+            <!-- Cash Received & Change Verification Strip -->
+            <div id="cash-change-bar" class="hidden bg-white border border-slate-200 rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+                <div class="flex flex-wrap items-center gap-4">
+                    <div class="flex items-center gap-1.5">
+                        <span class="text-slate-500">Tiền khách trả:</span>
+                        <strong id="kpi-cash-received" class="num-clean text-slate-900">0 ₫</strong>
+                    </div>
+                    <span class="text-slate-300">|</span>
+                    <div class="flex items-center gap-1.5">
+                        <span class="text-slate-500">Tiền thối lại:</span>
+                        <strong id="kpi-change-returned" class="num-clean text-slate-900">0 ₫</strong>
+                    </div>
+                </div>
+                <span id="badge-cash-check" class="px-2.5 py-0.5 rounded-md text-[11px] font-medium border"></span>
+            </div>
+
             <!-- Validation Status Banner -->
             <div id="status-alert-box" class="rounded-xl border border-slate-200 bg-white px-4 py-3 flex items-start gap-3">
                 <svg class="w-4 h-4 text-slate-400 mt-0.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
@@ -471,15 +872,17 @@
                             <tr>
                                 <th class="py-2 px-2.5 w-10 text-center font-semibold">STT</th>
                                 <th class="py-2 px-2.5 font-semibold">Tên mặt hàng</th>
-                                <th class="py-2 px-2.5 w-16 text-center font-semibold">SL</th>
-                                <th class="py-2 px-2.5 w-28 text-right font-semibold">Đơn giá</th>
+                                <th class="py-2 px-2.5 w-14 text-center font-semibold">SL</th>
+                                <th class="py-2 px-2.5 w-24 text-right font-semibold">Giá gốc</th>
+                                <th class="py-2 px-2.5 w-24 text-right font-semibold">Đơn giá</th>
                                 <th class="py-2 px-2.5 w-28 text-right font-semibold">Thành tiền</th>
-                                <th class="py-2 px-2.5 w-10 text-center font-semibold"></th>
+                                <th class="py-2 px-2.5 w-20 text-center font-semibold">Đối soát</th>
+                                <th class="py-2 px-2.5 w-8 text-center font-semibold"></th>
                             </tr>
                         </thead>
                         <tbody id="items-table-body" class="divide-y divide-slate-100 num-clean text-slate-800">
                             <tr>
-                                <td colspan="6" class="text-center py-5 text-slate-400 font-sans">Chưa có danh sách mặt hàng.</td>
+                                <td colspan="8" class="text-center py-5 text-slate-400 font-sans">Chưa có danh sách mặt hàng.</td>
                             </tr>
                         </tbody>
                     </table>
@@ -552,6 +955,12 @@
                     </button>
                 </div>
 
+                <button id="btn-save-expense" type="button" class="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-medium inline-flex items-center gap-1.5 transition">
+                    <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" />
+                    </svg>
+                    <span>Lưu vào Sổ chi tiêu</span>
+                </button>
                 <button id="btn-save-cms" class="px-3.5 py-2 bg-primary-600 hover:bg-primary-700 text-white rounded-lg text-xs font-medium inline-flex items-center gap-1.5 transition">
                     <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
@@ -824,6 +1233,15 @@
             currentOcrLines = data.ocr_lines;
             boxedImageSrc = data.image_boxed_base64;
 
+            // Đồng bộ trạng thái quét mới nhất sang window để phân hệ Sổ chi tiêu (expense_app.js) đọc trực tiếp
+            window.currentExtractedData = data.receipt_data;
+            window.currentClassification = data.classification || null;
+            window.lastExtractionValid = Boolean(data.is_valid);
+            window.lastNeedsHumanReview = Boolean(data.needs_human_review);
+            window.currentOcrEngineUsed = data.actual_engine_used || (data.metadata && (data.metadata.actual_engine_used || data.metadata.ocr_engine)) || null;
+            window.currentAgenticTrace = Array.isArray(data.agentic_trace) ? data.agentic_trace : null;
+            window.currentRawOcrText = (data.ocr_lines || []).map(l => l.text).join("\n");
+
             const imgEl = document.getElementById("image-display");
             const toggleBox = document.getElementById("toggle-bboxes").checked;
             imgEl.src = toggleBox && boxedImageSrc ? boxedImageSrc : cleanImageSrc;
@@ -835,6 +1253,37 @@
             document.getElementById("kpi-discount").innerText = formatVND(data.receipt_data.discount);
             document.getElementById("kpi-vat").innerText = formatVND(data.receipt_data.vat_amount);
             document.getElementById("kpi-total").innerText = formatVND(data.receipt_data.total_cost);
+
+            // Hiển thị đối soát Tiền khách trả & Tiền thối lại (nếu có)
+            const cashBar = document.getElementById("cash-change-bar");
+            const cashIn = data.receipt_data.cash_received;
+            const changeOut = data.receipt_data.change_returned;
+            const totVal = data.receipt_data.total_cost;
+            if (cashBar) {
+                if (cashIn != null || changeOut != null) {
+                    cashBar.classList.remove("hidden");
+                    document.getElementById("kpi-cash-received").innerText = cashIn != null ? formatVND(cashIn) : "—";
+                    document.getElementById("kpi-change-returned").innerText = changeOut != null ? formatVND(changeOut) : "—";
+                    const chkBadge = document.getElementById("badge-cash-check");
+                    if (chkBadge) {
+                        if (cashIn != null && totVal != null && changeOut != null) {
+                            const expectedCh = cashIn - totVal;
+                            if (Math.abs(expectedCh - changeOut) <= 1000) {
+                                chkBadge.className = "px-2.5 py-0.5 rounded-md text-[11px] font-medium border bg-emerald-50 text-emerald-700 border-emerald-200";
+                                chkBadge.innerText = `✓ Khớp tiền thối (${formatVND(cashIn)} − ${formatVND(totVal)} = ${formatVND(changeOut)})`;
+                            } else {
+                                chkBadge.className = "px-2.5 py-0.5 rounded-md text-[11px] font-medium border bg-amber-50 text-amber-700 border-amber-200";
+                                chkBadge.innerText = `⚠ Lệch tiền thối (Dự kiến: ${formatVND(expectedCh)})`;
+                            }
+                        } else {
+                            chkBadge.className = "px-2.5 py-0.5 rounded-md text-[11px] font-medium border bg-slate-50 text-slate-600 border-slate-200";
+                            chkBadge.innerText = "Đã ghi nhận thanh toán";
+                        }
+                    }
+                } else {
+                    cashBar.classList.add("hidden");
+                }
+            }
 
             const alertBox = document.getElementById("status-alert-box");
             const actionable = data.validation_issues.filter(i => i.severity === 'WARNING' || i.severity === 'ERROR');
@@ -952,19 +1401,35 @@
             tbody.innerHTML = "";
 
             if (!items.length) {
-                tbody.innerHTML = `<tr><td colspan="6" class="text-center py-5 text-slate-400 font-sans">Chưa có mặt hàng nào.</td></tr>`;
+                tbody.innerHTML = `<tr><td colspan="8" class="text-center py-5 text-slate-400 font-sans">Chưa có mặt hàng nào.</td></tr>`;
                 return;
             }
 
             items.forEach((item, idx) => {
                 const tr = document.createElement("tr");
                 tr.className = "hover:bg-slate-50 transition";
+                const q = Number(item.quantity ?? 1);
+                const u = Number(item.unit_price ?? 0);
+                const t = Number(item.total_price ?? 0);
+                const orig = item.original_price != null && Number(item.original_price) > 0 ? Number(item.original_price) : null;
+                const origHtml = orig
+                    ? (orig > u
+                        ? `<span class="line-through text-slate-400">${formatVND(orig)}</span>`
+                        : `<span class="text-slate-500">${formatVND(orig)}</span>`)
+                    : `<span class="text-slate-300">—</span>`;
+                const expectedLine = Math.round(q * u);
+                const lineMatched = u > 0 && t > 0 && Math.abs(expectedLine - t) <= 100;
+                const matchHtml = lineMatched
+                    ? `<span class="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-semibold">✓ Khớp</span>`
+                    : `<span class="px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200 text-[10px] font-semibold" title="SL × Đơn giá = ${formatVND(expectedLine)}">⚠ Lệch</span>`;
                 tr.innerHTML = `
                     <td class="py-2 px-2.5 text-center text-slate-400">${idx + 1}</td>
                     <td class="py-2 px-2.5"><input type="text" class="item-name bg-transparent border-b border-transparent hover:border-slate-300 focus:border-primary-600 text-slate-900 w-full outline-none" value="${item.item_name || ''}"></td>
-                    <td class="py-2 px-2.5 text-center"><input type="number" step="0.5" class="item-qty bg-transparent border-b border-transparent hover:border-slate-300 focus:border-primary-600 text-center text-slate-900 w-14 outline-none num-clean" value="${item.quantity || 1.0}"></td>
-                    <td class="py-2 px-2.5 text-right"><input type="number" step="1000" class="item-unit bg-transparent border-b border-transparent hover:border-slate-300 focus:border-primary-600 text-right text-slate-900 w-24 outline-none num-clean" value="${item.unit_price || 0}"></td>
+                    <td class="py-2 px-2.5 text-center"><input type="number" step="0.5" class="item-qty bg-transparent border-b border-transparent hover:border-slate-300 focus:border-primary-600 text-center text-slate-900 w-12 outline-none num-clean" value="${item.quantity || 1.0}"></td>
+                    <td class="py-2 px-2.5 text-right text-[11px] num-clean item-orig" data-orig="${orig ?? ''}">${origHtml}</td>
+                    <td class="py-2 px-2.5 text-right"><input type="number" step="100" class="item-unit bg-transparent border-b border-transparent hover:border-slate-300 focus:border-primary-600 text-right text-slate-900 w-20 outline-none num-clean" value="${item.unit_price || 0}"></td>
                     <td class="py-2 px-2.5 text-right font-semibold text-slate-900 item-total num-clean">${formatVND(item.total_price)}</td>
+                    <td class="py-2 px-2.5 text-center item-match">${matchHtml}</td>
                     <td class="py-2 px-2.5 text-center"><button class="btn-del-item text-slate-400 hover:text-rose-600 transition" data-idx="${idx}">&times;</button></td>`;
                 tbody.appendChild(tr);
             });
@@ -993,9 +1458,17 @@
                     const q = parseFloat(qtyInp.value) || 0;
                     const u = parseInt(unitInp.value) || 0;
                     const tot = Math.round(q * u);
+                    const origAttr = row.querySelector(".item-orig")?.getAttribute("data-orig");
+                    const origVal = origAttr ? parseInt(origAttr, 10) : null;
                     totalEl.innerText = formatVND(tot);
+                    const matchCell = row.querySelector(".item-match");
+                    if (matchCell) {
+                        matchCell.innerHTML = u > 0 && tot > 0
+                            ? `<span class="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-semibold">✓ Khớp</span>`
+                            : `<span class="px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200 text-[10px] font-semibold">⚠ Lệch</span>`;
+                    }
                     newSubtotal += tot;
-                    updatedItems.push({ item_name: nameInp.value, quantity: q, unit_price: u, total_price: tot });
+                    updatedItems.push({ item_name: nameInp.value, quantity: q, original_price: origVal, unit_price: u, total_price: tot });
                 }
             });
             if (currentExtractedData) {
@@ -1006,8 +1479,22 @@
                 currentExtractedData.total_cost = newSubtotal - disc + vat;
                 document.getElementById("kpi-subtotal").innerText = formatVND(newSubtotal);
                 document.getElementById("kpi-total").innerText = formatVND(currentExtractedData.total_cost);
+                window.currentExtractedData = currentExtractedData;
             }
         }
+
+        window.collectEditedData = function () {
+            if (!currentExtractedData) return null;
+            return Object.assign({}, currentExtractedData, {
+                seller_name: document.getElementById("field-seller-name")?.value.trim() || currentExtractedData.seller_name,
+                seller_address: document.getElementById("field-seller-address")?.value.trim() || null,
+                seller_phone: document.getElementById("field-seller-phone")?.value.trim() || null,
+                tax_id: document.getElementById("field-tax-id")?.value.trim() || null,
+                invoice_number: document.getElementById("field-invoice-number")?.value.trim() || null,
+                timestamp: document.getElementById("field-timestamp")?.value.trim() || null,
+                payment_method: document.getElementById("field-payment-method")?.value.trim() || null,
+            });
+        };
 
         document.getElementById("btn-add-item").addEventListener("click", () => {
             if (!currentExtractedData) currentExtractedData = { items: [] };
@@ -1546,5 +2033,325 @@
         document.getElementById("tab-btn-benchmarks").addEventListener("click", () => switchMainTab("benchmarks"));
         window.addEventListener("DOMContentLoaded", initSystem);
     </script>
+
+    <!-- ====================================================================== -->
+    <!-- TAB 3: SỔ CHI TIÊU & NGÂN SÁCH (CLEAN EDITORIAL SAAS LAYOUT)           -->
+    <!-- ====================================================================== -->
+    <section id="view-expenses" class="hidden flex-1 max-w-[1600px] w-full mx-auto px-5 py-6 space-y-6">
+        <!-- Borderless Clean Page Header + Compact Filter Bar -->
+        <div class="flex flex-col lg:flex-row lg:items-end justify-between gap-4 pb-4 border-b border-slate-200">
+            <div>
+                <h2 class="text-xl font-semibold text-slate-900 tracking-tight">Sổ chi tiêu</h2>
+                <p class="text-xs text-slate-500 mt-1">Theo dõi giao dịch từ hóa đơn đã quét và hạn mức ngân sách hàng tháng.</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2 text-xs">
+                <input id="exp-filter-month" type="month" title="Để trống để xem tất cả thời gian" class="h-8 border border-slate-300 rounded-lg px-2.5 bg-white text-slate-700">
+                <button id="btn-exp-clear-month" type="button" title="Xem toàn bộ hóa đơn mọi tháng" class="h-8 px-2.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 font-medium transition">Tất cả</button>
+                <select id="exp-filter-category" class="h-8 border border-slate-300 rounded-lg px-2.5 bg-white text-slate-700">
+                    <option value="">Tất cả danh mục</option>
+                </select>
+                <input id="exp-filter-search" type="text" placeholder="Tìm cửa hàng..." class="h-8 border border-slate-300 rounded-lg px-2.5 bg-white w-40">
+                <button id="btn-exp-refresh" type="button" class="h-8 px-3 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-medium transition">Lọc</button>
+                <button id="btn-exp-export-excel" type="button" class="h-8 px-3 rounded-lg bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 font-medium inline-flex items-center gap-1.5 transition">
+                    <svg class="w-3.5 h-3.5 text-emerald-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+                    </svg>
+                    <span>Xuất Excel</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- Unified Metrics Strip (Clean Hairline Dividers, No Cheesy Icon Boxes) -->
+        <div class="bg-white border border-slate-200 rounded-xl grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-slate-200">
+            <div class="px-5 py-4">
+                <div class="text-[11px] font-medium text-slate-500">Tổng chi tiêu</div>
+                <div id="exp-kpi-total" class="text-2xl font-semibold text-slate-900 mt-1 num-clean tracking-tight">0 ₫</div>
+            </div>
+            <div class="px-5 py-4">
+                <div class="text-[11px] font-medium text-slate-500">Hóa đơn đã lưu</div>
+                <div id="exp-kpi-count" class="text-2xl font-semibold text-slate-900 mt-1 num-clean tracking-tight">0</div>
+            </div>
+            <div class="px-5 py-4">
+                <div class="text-[11px] font-medium text-slate-500">Cần duyệt thủ công (HITL)</div>
+                <div id="exp-kpi-hitl" class="text-2xl font-semibold text-amber-600 mt-1 num-clean tracking-tight">0</div>
+            </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+            <!-- Left: Breakdown + Budget -->
+            <div class="lg:col-span-4 bg-white border border-slate-200 rounded-xl p-5 space-y-5">
+                <div>
+                    <div class="flex items-center justify-between mb-3">
+                        <h3 class="text-xs font-semibold text-slate-700">Phân bổ danh mục</h3>
+                        <span class="text-[11px] text-slate-400">VNĐ</span>
+                    </div>
+                    <div class="h-[200px]"><canvas id="chart-expense-category"></canvas></div>
+                </div>
+
+                <div class="pt-4 border-t border-slate-200 space-y-3">
+                    <h3 class="text-xs font-semibold text-slate-700">Hạn mức ngân sách</h3>
+                    <div id="exp-budgets-list" class="space-y-2"></div>
+                    <form id="budget-form" class="grid grid-cols-2 gap-2 pt-2 text-xs">
+                        <select id="budget-category-code" class="col-span-2 h-8 border border-slate-300 rounded-lg px-2.5 bg-slate-50"></select>
+                        <input id="budget-limit-amount" type="number" min="1000" step="10000" placeholder="Hạn mức (VNĐ)" class="h-8 border border-slate-300 rounded-lg px-2.5">
+                        <input id="budget-threshold-pct" type="number" min="10" max="100" value="80" placeholder="Ngưỡng (%)" class="h-8 border border-slate-300 rounded-lg px-2.5">
+                        <button type="submit" class="col-span-2 h-8 rounded-lg bg-primary-600 hover:bg-primary-700 text-white font-medium transition">Lưu hạn mức</button>
+                    </form>
+                </div>
+            </div>
+
+            <!-- Right: Clean Ledger Table -->
+            <div class="lg:col-span-8 bg-white border border-slate-200 rounded-xl overflow-hidden">
+                <div class="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
+                    <h3 class="text-xs font-semibold text-slate-700">Lịch sử giao dịch</h3>
+                    <span class="text-[11px] text-slate-400">Microsoft SQL Server</span>
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left text-xs border-collapse">
+                        <thead>
+                            <tr class="border-b border-slate-200 bg-slate-50/70 text-slate-500 text-[11px] font-medium">
+                                <th class="py-2.5 px-4 whitespace-nowrap">Ngày</th>
+                                <th class="py-2.5 px-4">Cửa hàng</th>
+                                <th class="py-2.5 px-4 whitespace-nowrap">Danh mục</th>
+                                <th class="py-2.5 px-4 text-right whitespace-nowrap">Số tiền</th>
+                                <th class="py-2.5 px-4 whitespace-nowrap">Trạng thái</th>
+                                <th class="py-2.5 px-4 text-right whitespace-nowrap"></th>
+                            </tr>
+                        </thead>
+                        <tbody id="exp-table-body" class="divide-y divide-slate-100"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- ====================================================================== -->
+    <!-- TAB 4: QUẢN TRỊ HỆ THỐNG (CHỈ DÀNH CHO ADMIN - PRO RBAC CONSOLE)       -->
+    <!-- ====================================================================== -->
+    <section id="view-admin" class="hidden flex-1 max-w-[1680px] w-full mx-auto px-5 py-6 space-y-5">
+        <div class="pro-card bg-white border border-slate-200 rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
+            <div class="flex items-center gap-3.5">
+                <div class="w-10 h-10 rounded-xl bg-rose-50 border border-rose-200/80 text-rose-600 flex items-center justify-center shrink-0">
+                    <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.9">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
+                    </svg>
+                </div>
+                <div>
+                    <h2 class="text-base font-bold text-slate-900 tracking-tight">Trung Tâm Quản Trị Hệ Thống (Admin RBAC)</h2>
+                    <p class="text-xs text-slate-500 mt-0.5">Kiểm soát tài khoản người dùng, giám sát chi tiêu toàn hệ thống, duyệt hàng đợi HITL và nhật ký kiểm toán.</p>
+                </div>
+            </div>
+            <span class="px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-[11px] font-medium text-slate-600">
+                CSDL: <strong class="text-slate-800">Microsoft SQL Server</strong>
+            </span>
+        </div>
+
+        <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+            <div class="pro-card bg-white border border-slate-200 rounded-2xl p-5">
+                <div class="text-xs font-medium text-slate-500">Tài khoản hoạt động / Tổng</div>
+                <div id="adm-kpi-users" class="text-2xl font-bold text-slate-900 mt-1.5 num-clean">0 / 0</div>
+            </div>
+            <div class="pro-card bg-white border border-slate-200 rounded-2xl p-5">
+                <div class="text-xs font-medium text-slate-500">Tổng hóa đơn toàn hệ thống</div>
+                <div id="adm-kpi-expenses" class="text-2xl font-bold text-primary-700 mt-1.5 num-clean">0</div>
+            </div>
+            <div class="pro-card bg-white border border-slate-200 rounded-2xl p-5">
+                <div class="text-xs font-medium text-slate-500">Tổng chi tiêu ghi nhận</div>
+                <div id="adm-kpi-volume" class="text-2xl font-bold text-emerald-700 mt-1.5 num-clean">0 ₫</div>
+            </div>
+            <div class="pro-card bg-white border border-slate-200 rounded-2xl p-5">
+                <div class="text-xs font-medium text-slate-500">Hàng đợi HITL chờ duyệt</div>
+                <div id="adm-kpi-hitl" class="text-2xl font-bold text-amber-600 mt-1.5 num-clean">0</div>
+            </div>
+        </div>
+
+        <div class="grid grid-cols-1 xl:grid-cols-2 gap-5">
+            <div class="pro-card bg-white border border-slate-200 rounded-2xl p-5 overflow-x-auto">
+                <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-3.5">Quản lý Tài khoản Người dùng</h3>
+                <table class="w-full text-left text-xs border-collapse">
+                    <thead>
+                        <tr class="border-b border-slate-200 bg-slate-50 text-slate-500 uppercase text-[10px] tracking-wider">
+                            <th class="py-2.5 px-3 rounded-l-lg">ID</th>
+                            <th class="py-2.5 px-3">Họ tên</th>
+                            <th class="py-2.5 px-3">Email</th>
+                            <th class="py-2.5 px-3">Quyền</th>
+                            <th class="py-2.5 px-3 text-right">Hóa đơn / Tổng chi</th>
+                            <th class="py-2.5 px-3 text-right rounded-r-lg">Quản trị</th>
+                        </tr>
+                    </thead>
+                    <tbody id="adm-users-body"></tbody>
+                </table>
+            </div>
+
+            <div class="pro-card bg-white border border-slate-200 rounded-2xl p-5 overflow-x-auto">
+                <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-3.5">Hàng đợi Kiểm duyệt HITL (Agentic Zoom Flagged)</h3>
+                <table class="w-full text-left text-xs border-collapse">
+                    <thead>
+                        <tr class="border-b border-slate-200 bg-slate-50 text-slate-500 uppercase text-[10px] tracking-wider">
+                            <th class="py-2.5 px-3 rounded-l-lg">Hóa đơn</th>
+                            <th class="py-2.5 px-3">Cửa hàng</th>
+                            <th class="py-2.5 px-3 text-right">Tổng tiền</th>
+                            <th class="py-2.5 px-3">Chế độ AI</th>
+                            <th class="py-2.5 px-3 text-right rounded-r-lg">Phê duyệt</th>
+                        </tr>
+                    </thead>
+                    <tbody id="adm-hitl-body"></tbody>
+                </table>
+            </div>
+        </div>
+
+        <div class="pro-card bg-white border border-slate-200 rounded-2xl p-5">
+            <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-3">Nhật ký Kiểm toán Quản trị (Audit Logs)</h3>
+            <div id="adm-audit-list" class="space-y-2 max-h-60 overflow-y-auto"></div>
+        </div>
+    </section>
+
+    <!-- TRANG ĐĂNG NHẬP / ĐĂNG KÝ — NỀN XANH TRẮNG CHUYỂN ĐỘNG DỊU MẮT -->
+    <div id="auth-modal" class="hidden fixed inset-0 z-50 overflow-y-auto">
+        <!-- Animated Soft Blue-White Mesh Background -->
+        <div class="auth-bg-layer" aria-hidden="true">
+            <div class="auth-blob auth-blob-1"></div>
+            <div class="auth-blob auth-blob-2"></div>
+            <div class="auth-blob auth-blob-3"></div>
+        </div>
+
+        <div class="relative z-10 min-h-screen w-full flex flex-col justify-between px-4 py-6 sm:py-8">
+            <!-- Top Back Link -->
+            <div class="w-full max-w-5xl mx-auto flex items-center justify-between">
+                <button id="btn-close-auth" type="button" class="auth-back-pill inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-full transition shadow-sm">
+                    <span>&larr;</span>
+                    <span>Quay lại</span>
+                </button>
+            </div>
+
+            <!-- Centered Clean White Card -->
+            <div class="w-full max-w-[420px] mx-auto my-6">
+                <div class="auth-card p-7 sm:p-8 space-y-5">
+                    <!-- Logo & Heading -->
+                    <div class="text-center space-y-1.5">
+                        <div class="inline-flex items-center justify-center gap-2 mb-1">
+                            <img src="/static/favicon.svg" alt="VietReceipt" class="w-8 h-8 rounded-lg">
+                            <span class="auth-title text-base font-bold tracking-tight">VietReceipt</span>
+                        </div>
+                        <h3 id="auth-modal-title" class="auth-title text-xl font-bold tracking-tight">Đăng nhập</h3>
+                        <p id="auth-modal-subtitle" class="auth-muted text-xs">Sử dụng tài khoản của bạn để tiếp tục</p>
+                    </div>
+
+                    <div id="auth-inline-alert" class="hidden rounded-lg px-3 py-2 text-xs font-medium border"></div>
+
+                    <form id="auth-form" data-mode="login" class="space-y-3.5">
+                        <div id="auth-register-top" class="hidden grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div>
+                                <label for="auth-fullname" class="auth-label block text-xs font-medium mb-1">Họ và tên</label>
+                                <input id="auth-fullname" type="text" placeholder="Nguyễn Văn A" class="auth-input">
+                            </div>
+                            <div>
+                                <label for="auth-reg-username" class="auth-label block text-xs font-medium mb-1">Tên đăng nhập</label>
+                                <input id="auth-reg-username" type="text" placeholder="nguyenvana" class="auth-input">
+                            </div>
+                        </div>
+
+                        <div id="auth-login-ident-wrap">
+                            <label for="auth-ident" class="auth-label block text-xs font-medium mb-1">Tên đăng nhập hoặc email</label>
+                            <input id="auth-ident" type="text" autocomplete="username" placeholder="Nhập tên đăng nhập hoặc email" class="auth-input">
+                        </div>
+
+                        <div id="auth-email-wrap" class="hidden">
+                            <label for="auth-email" class="auth-label block text-xs font-medium mb-1">Email</label>
+                            <input id="auth-email" type="email" autocomplete="email" placeholder="tenban@email.com" class="auth-input">
+                        </div>
+
+                        <div id="auth-pw-grid" class="grid grid-cols-1 gap-3.5">
+                            <div>
+                                <label for="auth-password" class="auth-label block text-xs font-medium mb-1">Mật khẩu</label>
+                                <div class="relative">
+                                    <input id="auth-password" type="password" required autocomplete="current-password" placeholder="Nhập mật khẩu" class="auth-input" style="padding-right: 2.5rem;">
+                                    <button id="btn-toggle-pw" type="button" aria-label="Hiện hoặc ẩn mật khẩu" title="Hiện / Ẩn mật khẩu" class="auth-muted absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-md hover:text-blue-600 transition">
+                                        <svg id="icon-pw-eye" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.9">
+                                            <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                                            <path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+                                        </svg>
+                                        <svg id="icon-pw-eye-off" class="w-4 h-4 hidden" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.9">
+                                            <path stroke-linecap="round" stroke-linejoin="round" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l3.59 3.59m0 0A9.953 9.953 0 0112 5c4.478 0 8.268 2.943 9.543 7a10.025 10.025 0 01-4.132 5.411m0 0L21 21" />
+                                        </svg>
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div id="auth-confirm-wrap" class="hidden">
+                                <label for="auth-password-confirm" class="auth-label block text-xs font-medium mb-1">Nhập lại mật khẩu</label>
+                                <div class="relative">
+                                    <input id="auth-password-confirm" type="password" autocomplete="new-password" placeholder="Xác nhận mật khẩu" class="auth-input" style="padding-right: 2.5rem;">
+                                    <button id="btn-toggle-pw-confirm" type="button" aria-label="Hiện hoặc ẩn mật khẩu xác nhận" title="Hiện / Ẩn mật khẩu xác nhận" class="auth-muted absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-md hover:text-blue-600 transition">
+                                        <svg id="icon-pwc-eye" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.9">
+                                            <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                                            <path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+                                        </svg>
+                                        <svg id="icon-pwc-eye-off" class="w-4 h-4 hidden" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.9">
+                                            <path stroke-linecap="round" stroke-linejoin="round" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l3.59 3.59m0 0A9.953 9.953 0 0112 5c4.478 0 8.268 2.943 9.543 7a10.025 10.025 0 01-4.132 5.411m0 0L21 21" />
+                                        </svg>
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div id="auth-pw-strength-wrap" class="hidden space-y-1">
+                            <div class="grid grid-cols-4 gap-1.5">
+                                <div id="pw-bar-1" class="h-1 rounded-full bg-gray-200 transition-colors"></div>
+                                <div id="pw-bar-2" class="h-1 rounded-full bg-gray-200 transition-colors"></div>
+                                <div id="pw-bar-3" class="h-1 rounded-full bg-gray-200 transition-colors"></div>
+                                <div id="pw-bar-4" class="h-1 rounded-full bg-gray-200 transition-colors"></div>
+                            </div>
+                            <div id="pw-strength-label" class="auth-muted text-[11px]">Độ mạnh mật khẩu</div>
+                        </div>
+
+                        <button id="auth-submit-btn" type="submit" class="auth-btn-primary mt-1 flex items-center justify-center gap-2 cursor-pointer">
+                            <span id="auth-submit-spinner" class="hidden w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></span>
+                            <span id="auth-submit-text">Đăng nhập</span>
+                        </button>
+                    </form>
+
+                    <div class="auth-divider pt-4 border-t text-center text-xs">
+                        <span id="auth-footer-prompt" class="auth-muted">Chưa có tài khoản?</span>
+                        <button id="auth-toggle-mode-link" type="button" class="auth-link ml-1">Đăng ký ngay</button>
+                    </div>
+                </div>
+
+                <!-- Subtle Demo Hint Below Card -->
+                <div class="mt-4 text-center">
+                    <button id="btn-fill-admin-demo" type="button" class="auth-muted text-[11px] hover:text-blue-600 transition">
+                        Dùng thử tài khoản quản trị (admin / Admin@123456)
+                    </button>
+                </div>
+            </div>
+
+            <div class="text-center text-[11px] text-gray-400">
+                VietReceipt &copy; 2026
+            </div>
+        </div>
+    </div>
+
+    <!-- PRO CONFIRMATION DIALOG (THAY THẾ HOÀN TOÀN BROWSER CONFIRM/ALERT) -->
+    <div id="confirm-dialog" class="hidden fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-900/55 backdrop-blur-sm">
+        <div class="confirm-card w-full max-w-sm rounded-2xl p-6 space-y-4">
+            <div class="flex items-start gap-3.5">
+                <div id="confirm-dialog-icon" class="w-10 h-10 rounded-xl bg-rose-50 border border-rose-200/80 text-rose-600 flex items-center justify-center shrink-0">
+                    <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                    </svg>
+                </div>
+                <div class="space-y-1 min-w-0">
+                    <h3 id="confirm-dialog-title" class="text-sm font-bold text-slate-900">Xác nhận thao tác</h3>
+                    <p id="confirm-dialog-msg" class="text-xs text-slate-500 leading-relaxed">Bạn có chắc chắn muốn thực hiện thao tác này?</p>
+                </div>
+            </div>
+            <div class="flex items-center justify-end gap-2.5 pt-2">
+                <button id="confirm-dialog-cancel" type="button" class="confirm-cancel-btn h-9 px-4 rounded-lg bg-white hover:bg-slate-50 border border-slate-300 text-xs font-semibold text-slate-700 transition">Hủy bỏ</button>
+                <button id="confirm-dialog-ok" type="button" class="h-9 px-4 rounded-lg bg-rose-600 hover:bg-rose-700 text-xs font-semibold text-white shadow-sm transition">Xác nhận</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="/static/expense_app.js"></script>
 </body>
 </html>

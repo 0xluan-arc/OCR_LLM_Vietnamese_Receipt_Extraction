@@ -171,6 +171,26 @@ _TWO_LINE_UNIT_PRICE_RE = re.compile(
     flags=re.IGNORECASE,
 )
 
+# Mẫu mở rộng cho dòng "[nhiễu OCR đầu dòng tùy chọn] Giá bán: [SL] [ĐVT có thể bị lỗi OCR như HO2/Gor/GOT] [Đơn giá] [Thành tiền]"
+_TWO_LINE_GIABAN_FLEX_RE = re.compile(
+    r"^(?:.{0,14}?)?(?:gia\s*ban|don\s*gia)\s*[:\-]?\s*"
+    r"(\d+(?:[\.,]\d+)?|[lIT|i!])\s+"
+    r"(?:[A-Za-z][A-Za-z0-9\.]{0,5}\s+)?"
+    r"([\d\.,@OQlI]+[kK]?)\s+([\d\.,@OQlI]+[kK]?)(?:\s*[^0-9\s]{1,3})?$",
+    flags=re.IGNORECASE,
+)
+
+# Mẫu 2 dòng POS siêu thị chịu nhiễu OCR (có cột ĐVT kể cả bị lỗi OCR như TU1/CH4/HO2):
+# Ví dụ: '1 TUI 32,000 32,000', '| 1 TU1 32,000 32,000', 'I CH4 225,000 225,000 ]'
+_TWO_LINE_FLEX_QTY_UNIT_PRICE_RE = re.compile(
+    r"^(?:[^A-Za-z0-9]{0,4})?"
+    r"(\d+(?:[\.,]\d+)?|[lIT|i!])?\s*"
+    r"[A-Za-z][A-Za-z0-9\.]{1,5}\s+"
+    r"(\d{1,3}(?:[\.,]\d{3})+)\s+(\d{1,3}(?:[\.,]\d{3})+)"
+    r"(?:\s*[^0-9\s]{1,3})?$",
+    flags=re.IGNORECASE,
+)
+
 # Mẫu 2 dòng POS FPT / KiotViet / MiniMart: [Đơn giá] [SL] [ĐVT] [Thành tiền] (vd: '25.000  2  GOI  50.000')
 _TWO_LINE_PRICE_QTY_UNIT_RE = re.compile(
     r"^([\d\.,@OQlI]+[kK]?)\s+"
@@ -187,6 +207,8 @@ def _is_unit_or_label_only(name: str) -> bool:
     """Kiểm tra tên trích xuất có phải chỉ là ĐVT (GOI, HOP, CAI...), nhãn VAT (VAT10%, VAT05%) hoặc nhãn (Giá bán:, Mặt hàng) hay không."""
     raw_norm = strip_accents(name or "").lower().strip()
     if re.match(r"^vat\s*\d{1,2}\s*%?$", raw_norm):
+        return True
+    if re.search(r"\b(?:gia\s*ban|gia\s*dang\s*ky|gia\s*niem\s*yet)\b", raw_norm):
         return True
     norm = re.sub(r"[:\-\.,\d\s]+", " ", raw_norm).strip()
     if not norm:
@@ -210,10 +232,12 @@ def _clean_item_name_tabular(raw_name: str) -> str:
     s = re.sub(r"[\|\-\_\—\–\s\:]+$", "", s).strip()
 
     # Loại bỏ từ chỉ Đơn vị tính (ĐVT: Phần, Suất, Chai, Cái, Đĩa, Kg, Lon, Mẫu/Miu...) dính ở cuối tên món
+    # Lưu ý: giữ nguyên các từ hương vị có dấu khác như "bò" (Phở bò) tránh nhầm với ĐVT "bộ"/"bó"
     tokens = s.split()
     if len(tokens) >= 2:
-        last_norm = strip_accents(tokens[-1]).lower().strip(".,|)]}:")
-        if last_norm in _UNIT_WORDS_SET or last_norm in ("phin", "miu", "mau", "chi", "cu", "gp"):
+        raw_last = tokens[-1].lower().strip(".,|)]}:")
+        last_norm = strip_accents(raw_last)
+        if raw_last != "bò" and (last_norm in _UNIT_WORDS_SET or last_norm in ("phin", "miu", "mau", "chi", "cu", "gp")):
             tokens = tokens[:-1]
             # Nếu trước 'gp' còn ký tự lẻ 'c' (do chữ 'Cái' bị tách thành 'c GP')
             if len(tokens) >= 2 and tokens[-1].lower() == "c":
@@ -727,6 +751,15 @@ class RegexBaselineExtractor(BaseExtractor):
                     "giam gia",
                     "chiet khau",
                     "khuyen mai",
+                    "hotline",
+                    "tong dai",
+                    "sdt",
+                    "dien thoai",
+                    "website",
+                    "ma so thue",
+                    "mst",
+                    "so tai khoan",
+                    "stk",
                 ]
             ):
                 continue
@@ -751,8 +784,21 @@ class RegexBaselineExtractor(BaseExtractor):
 
             m = total_pattern.search(norm_l)
             if m:
-                val = parse_currency(m.group(1).replace("/", ","))
+                raw_tot_tok = m.group(1).strip()
+                # Chặn số bắt đầu bằng '0' (SĐT/Hotline như 02471066866) hoặc số định danh liền >= 8 chữ số không có dấu phân cách
+                if raw_tot_tok.startswith("0"):
+                    continue
+                if "." not in raw_tot_tok and "," not in raw_tot_tok and "/" not in raw_tot_tok and len(re.sub(r"\D", "", raw_tot_tok)) >= 8:
+                    continue
+                val = parse_currency(raw_tot_tok.replace("/", ","))
                 if val is not None and val > 0:
+                    id_digits = {
+                        re.sub(r"\D", "", str(x)).lstrip("0")
+                        for x in (data.seller_phone, data.tax_id, data.invoice_number)
+                        if x and len(re.sub(r"\D", "", str(x))) >= 6
+                    }
+                    if str(val) in id_digits or re.match(r"^(?:1800|1900)\d{4,6}$", str(val)):
+                        continue
                     data.total_cost = val
                     evidence["total_cost"] = True
 
@@ -791,6 +837,35 @@ class RegexBaselineExtractor(BaseExtractor):
                     evidence["payment_method"] = True
                     break
 
+        # 10.5. Trích xuất Tiền khách trả (cash_received) và Tiền thối lại / Tiền trả lại (change_returned)
+        cash_in_pattern = re.compile(
+            r"(?:tien\s*khach\s*(?:tra|dua)|khach\s*(?:tra|dua)|cash\s*tendered|tien\s*nhan)\s*[:\.\-]?\s*(?:vnd|vnđ|đ)?\s*[:\.\-]?\s*([\d\.,@OQlI]+(?:\s*[kK])?)",
+            re.IGNORECASE,
+        )
+        change_out_pattern = re.compile(
+            r"(?:(?:tien\s*)?(?:tra\s*lai|thoi\s*lai)|tien\s*thua|tra\s*lai\s*khach|change)\s*(?:vnd|vnđ|đ)?\s*[:\.\-]?\s*(?:vnd|vnđ|đ)?\s*[:\.\-]?\s*([\d\.,@OQlI]+(?:\s*[kK])?)",
+            re.IGNORECASE,
+        )
+        for line in lines[:footer_start_idx]:
+            nl = strip_accents(line)
+            if data.cash_received is None:
+                m_in = cash_in_pattern.search(nl)
+                if m_in:
+                    tok = m_in.group(1).strip()
+                    if not tok.startswith("0"):
+                        v_in = parse_currency(tok)
+                        if v_in is not None and 500 <= v_in < 500_000_000:
+                            data.cash_received = v_in
+                            evidence["cash_received"] = True
+            if data.change_returned is None:
+                m_ch = change_out_pattern.search(nl)
+                if m_ch:
+                    tok = m_ch.group(1).strip()
+                    v_ch = 0 if tok == "0" else (None if tok.startswith("0") else parse_currency(tok))
+                    if v_ch is not None and 0 <= v_ch < 500_000_000:
+                        data.change_returned = v_ch
+                        evidence["change_returned"] = True
+
         # 11. Bóc tách danh sách mặt hàng (hỗ trợ cả hóa đơn in nhiệt 1-2 dòng và hóa đơn bảng GTGT/Bán hàng nhiều cột)
         excluded_item_kw = [
             "tong cong", "tong thanh toan", "tong tien", "tong so", "tong sl", "tam tinh", "subtotal", "subttl",
@@ -811,6 +886,8 @@ class RegexBaselineExtractor(BaseExtractor):
         )
 
         pending_item_name: Optional[str] = None
+        pending_original_price: Optional[int] = None
+        pending_from_barcode: bool = False
         for line in lines[:footer_start_idx]:
             norm_l = strip_accents(line).lower()
             # Dừng quét mặt hàng ngay khi chạm khu vực tổng kết tiền / thanh toán cuối bảng
@@ -820,31 +897,104 @@ class RegexBaselineExtractor(BaseExtractor):
             ):
                 break
 
-            if any(k in norm_l for k in excluded_item_kw):
+            if any(k in norm_l for k in excluded_item_kw) or any(
+                hdr in norm_l for hdr in ("hoa don ban hang", "hoa don thanh toan", "phieu thanh toan", "ten hang", "don gia", "thanh tien")
+            ):
                 pending_item_name = None
+                pending_original_price = None
+                pending_from_barcode = False
                 continue
 
             # Trường hợp 2 dòng POS siêu thị Việt Nam:
             # Dòng trên: [Mã vạch] Tên sản phẩm (pending_item_name)
-            # Dòng dưới: [Giá bán:] [SL] [ĐVT: GOI/HOP/CAI/CHAI...] [Đơn giá] [Thành tiền]
-            m_unit_line = _TWO_LINE_UNIT_PRICE_RE.match(strip_accents(line.strip()))
+            # Dòng giữa (tùy chọn): Giá đăng ký / Giá gốc: 7,250 (pending_original_price)
+            # Dòng dưới: [Giá bán:] [SL] [ĐVT: GOI/HOP/HO2/CAI/CHAI...] [Đơn giá] [Thành tiền]
+            norm_strip_line = strip_accents(line.strip())
+            m_unit_line = _TWO_LINE_UNIT_PRICE_RE.match(norm_strip_line) or _TWO_LINE_GIABAN_FLEX_RE.match(norm_strip_line)
             if m_unit_line:
                 if pending_item_name:
                     q_s, u_s, t_s = m_unit_line.groups()
-                    q_v = 1.0 if q_s in ("l", "I", "T") else float(q_s.replace(",", "."))
+                    q_v = 1.0 if q_s in ("l", "I", "T", "|", "i", "!") else float(q_s.replace(",", "."))
                     u_v = parse_currency(u_s)
                     t_v = parse_currency(t_s)
                     if u_v and t_v and 500 <= u_v < 500_000_000 and 500 <= t_v < 500_000_000:
+                        if abs(q_v * u_v - t_v) > max(100, 0.02 * t_v) and t_v >= u_v:
+                            inf_q = round(float(t_v) / float(u_v))
+                            if 1 <= inf_q <= 500 and abs(inf_q * u_v - t_v) <= 100:
+                                q_v = float(inf_q)
                         data.items.append(
                             ReceiptItem(
                                 item_name=_clean_item_name_tabular(pending_item_name),
                                 quantity=q_v,
+                                original_price=pending_original_price,
                                 unit_price=u_v,
                                 total_price=t_v,
                             )
                         )
                 pending_item_name = None
+                pending_original_price = None
+                pending_from_barcode = False
                 continue
+
+            # Trường hợp 2 dòng chịu nhiễu OCR có cột ĐVT (vd: '| 1 TU1 32,000 32,000', 'I CH4 225,000 225,000 ]')
+            # Chỉ chấp nhận khi đang có pending_item_name và thỏa điều kiện toán học SL * Đơn giá == Thành tiền
+            if pending_item_name:
+                m_flex_u = _TWO_LINE_FLEX_QTY_UNIT_PRICE_RE.match(norm_strip_line)
+                if m_flex_u:
+                    q_s, u_s, t_s = m_flex_u.groups()
+                    u_v = parse_currency(u_s)
+                    t_v = parse_currency(t_s)
+                    if u_v and t_v and 500 <= u_v < 500_000_000 and 500 <= t_v < 500_000_000:
+                        if not q_s or q_s in ("l", "I", "T", "|", "i", "!"):
+                            q_v = round(float(t_v) / float(u_v), 2) if (u_v > 0 and t_v >= u_v) else 1.0
+                            if abs(q_v - round(q_v)) < 0.02:
+                                q_v = float(int(round(q_v)))
+                        else:
+                            try:
+                                q_v = float(q_s.replace(",", "."))
+                            except ValueError:
+                                q_v = 1.0
+                        if 0 < q_v <= 500 and abs(q_v * u_v - t_v) <= max(100, 0.02 * t_v):
+                            data.items.append(
+                                ReceiptItem(
+                                    item_name=_clean_item_name_tabular(pending_item_name),
+                                    quantity=q_v,
+                                    original_price=pending_original_price,
+                                    unit_price=u_v,
+                                    total_price=t_v,
+                                )
+                            )
+                            pending_item_name = None
+                            pending_original_price = None
+                            pending_from_barcode = False
+                            continue
+
+            # Trường hợp dòng trên là sản phẩm có mã vạch (pending_from_barcode=True) và dòng giá bị OCR làm hỏng nặng phần chữ đầu
+            # (vd: 'là ------- 1B 19 5,100 51,000' hoặc '--- 30 3,167 95,010'), nhưng 2 số tiền cuối khớp bội số nguyên t_v == q * u_v
+            if pending_item_name and pending_from_barcode:
+                m_tail_2p = re.search(
+                    r"(\d{1,3}(?:[\.,]\d{3})+)\s+(\d{1,3}(?:[\.,]\d{3})+)(?:\s*[^0-9\s]{1,3})?$",
+                    norm_strip_line,
+                )
+                if m_tail_2p:
+                    u_v = parse_currency(m_tail_2p.group(1))
+                    t_v = parse_currency(m_tail_2p.group(2))
+                    if u_v and t_v and 500 <= u_v <= t_v < 500_000_000:
+                        inf_q = round(float(t_v) / float(u_v))
+                        if 1 <= inf_q <= 500 and abs(inf_q * u_v - t_v) <= 100:
+                            data.items.append(
+                                ReceiptItem(
+                                    item_name=_clean_item_name_tabular(pending_item_name),
+                                    quantity=float(inf_q),
+                                    original_price=pending_original_price,
+                                    unit_price=u_v,
+                                    total_price=t_v,
+                                )
+                            )
+                            pending_item_name = None
+                            pending_original_price = None
+                            pending_from_barcode = False
+                            continue
 
             # Trường hợp 2 dòng POS FPT / KiotViet / MiniMart:
             # Dòng trên (1-2 dòng): [STT] Tên sản phẩm (pending_item_name)
@@ -923,9 +1073,15 @@ class RegexBaselineExtractor(BaseExtractor):
                 pending_item_name = None
                 continue
 
-            # Bỏ qua dòng "Giá đăng ký: 6,000", "Gia goc: 5,400.00", dòng trọng lượng "0.670 KG" hoặc dòng chỉ ghi đơn giá cân ký ("34.900/KG x 0,558 KG")
-            # nằm xen giữa Tên sản phẩm và dòng mã vạch/giá bán để KHÔNG làm mất pending_item_name
-            if re.match(r"^(?:gia\s*dang\s*ky|gia\s*niem\s*yet|gia\s*goc)\b", norm_l.strip()):
+            # Bắt Giá gốc / Giá đăng ký / Giá niêm yết (kể cả có nhiễu OCR đầu dòng như '| Giá đăng ký: 5,500') để gán vào mặt hàng kế tiếp
+            m_orig = re.search(
+                r"(?:gia\s*dang\s*ky|gia\s*niem\s*yet|gia\s*goc)\s*[:\.\-]?\s*([\d\.,@OQlI]+)",
+                norm_l.strip(),
+            )
+            if m_orig:
+                orig_v = parse_currency(m_orig.group(1))
+                if orig_v is not None and 500 <= orig_v < 500_000_000:
+                    pending_original_price = orig_v
                 continue
             if re.match(r"^\d+(?:[\.,]\d+)?\s*(?:kg|g|gr|l|ml)\s*$", norm_l.strip(), flags=re.IGNORECASE):
                 continue
@@ -990,16 +1146,24 @@ class RegexBaselineExtractor(BaseExtractor):
                         pending_item_name = None
                         continue
 
-            # Ghi nhận dòng tên sản phẩm cho mẫu 2 dòng (hỗ trợ cả dòng có mã vạch 8-14 số và dung tích 70g/100g/500ml)
-            stripped_for_name = re.sub(r"^\d{8,14}\s+", "", line.strip())
+            # Ghi nhận dòng tên sản phẩm cho mẫu 2 dòng (hỗ trợ cả dòng có mã vạch 8-14 số dù có nhiễu OCR phía trước như '5) ` ', '© <3 ', 'si) ')
+            m_bc_prod = re.match(r"^.{0,12}?(\d{8,14})\s+([A-Za-z\u00C0-\u1EF9].+)$", line.strip())
+            if m_bc_prod:
+                stripped_for_name = m_bc_prod.group(2).rstrip(" :;|-_.\\/")
+                is_barcode_product = True
+            else:
+                line_no_lead_noise = re.sub(r"^[^A-Za-z0-9\u00C0-\u1EF9]{1,3}\s*", "", line.strip())
+                stripped_for_name = re.sub(r"^\d{8,14}\s+", "", line_no_lead_noise).rstrip(" :;|-_.\\/")
+                is_barcode_product = False
+            # Cắt ký tự rác 1-2 chữ cái bị OCR dính ở cuối sau NT/N0/NO (vd: 'Phổ vifon bò NT Ee' -> 'Phổ vifon bò')
+            stripped_for_name = re.sub(r"\s+(?:NT|N0|NO)(?:\s+[A-Za-z]{1,2})?\s*$", "", stripped_for_name).strip(" :;|-_.\\/")
             has_trailing_price = bool(re.search(r"\d{1,3}(?:[\.,]\d{3})+\s*$", stripped_for_name))
-            is_barcode_product = bool(re.match(r"^\d{8,14}\s+[A-Za-z\u00C0-\u1EF9]", line.strip()))
             is_weighted_product = bool(re.search(r"/\s*(?:kg|g|gr|l|ml)\b", norm_l))
             if (
                 len(stripped_for_name) >= 3
                 and any(c.isalpha() for c in stripped_for_name)
                 and not has_trailing_price
-                and ":" not in stripped_for_name
+                and (is_barcode_product or ":" not in stripped_for_name)
                 and (is_barcode_product or is_weighted_product or sum(c.isdigit() for c in stripped_for_name) <= 5)
                 and not any(
                     w in norm_l
@@ -1018,6 +1182,8 @@ class RegexBaselineExtractor(BaseExtractor):
                     pending_item_name = f"{pending_item_name} {cleaned_cand}".strip()
                 else:
                     pending_item_name = cleaned_cand
+                    pending_from_barcode = is_barcode_product
+                    pending_original_price = None
 
         # 12. Đối chiếu Tổng tiền hàng & Giảm giá theo Nghị quyết (ví dụ: tổng các món 6.200.000 - giảm 37.200 = 6.162.800)
         if data.items:

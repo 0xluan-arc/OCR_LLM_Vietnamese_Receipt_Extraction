@@ -52,8 +52,11 @@ Quy tắc:
 - Giữ nguyên từng dòng rõ ràng, giữ đúng dấu tiếng Việt và đúng chữ số tiền tệ.
 - Chỉ xuất thẳng nội dung văn bản đọc được, KHÔNG giải thích, KHÔNG bọc JSON tọa độ."""
 
-ZOOM_CROP_OCR_PROMPT = """Đọc CHÍNH XÁC toàn bộ chữ và con số trong vùng ảnh hóa đơn được phóng to này (đặc biệt chú ý các số tiền, Tạm tính, VAT, Tổng cộng).
-Chỉ xuất nguyên văn từng dòng chữ và số đọc được, không thêm lời giải thích."""
+ZOOM_CROP_OCR_PROMPT = """Chỉ chép lại CHÍNH XÁC từng ký tự và con số THỰC SỰ NHÌN THẤY trong ảnh cắt nhỏ này.
+Quy tắc BẮT BUỘC:
+- TUYỆT ĐỐI KHÔNG tự bịa tên sản phẩm, không tự thêm SĐT, Tạm tính, VAT hay Tổng cộng nếu không có trong ảnh.
+- Nếu vùng ảnh trống, chỉ có đường kẻ hoặc quá mờ không đọc được, hãy trả về chuỗi rỗng.
+- Chỉ xuất nguyên văn chữ đọc được, không thêm lời giải thích."""
 
 _SPECIALIZED_BBOX_VLM_HINTS = ("paddleocr-vl", "paddleocr_vl", "glm-ocr", "glm_ocr", "deepseek-ocr", "deepseek_ocr")
 
