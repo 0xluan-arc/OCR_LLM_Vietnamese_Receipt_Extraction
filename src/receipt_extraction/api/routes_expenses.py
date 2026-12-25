@@ -176,7 +176,7 @@ def _serialize_expense(exp: Expense) -> Dict[str, Any]:
             {
                 "id": it.id,
                 "item_name": it.item_name,
-                "quantity": it.quantity,
+                "quantity": float(it.quantity) if it.quantity is not None else 1.0,
                 "original_price": it.original_price,
                 "unit_price": it.unit_price,
                 "total_price": it.total_price,

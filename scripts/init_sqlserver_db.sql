@@ -1,8 +1,4 @@
--- ============================================================================
--- T-SQL KHỞI TẠO CƠ SỞ DỮ LIỆU MICROSOFT SQL SERVER (SSMS)
--- Hệ thống Quản lý Chi tiêu tích hợp VietReceipt AI (Phân quyền Admin / User)
--- ============================================================================
-
+-- Khoi tao CSDL
 IF DB_ID(N'VietReceiptExpenseDB') IS NULL
 BEGIN
     CREATE DATABASE [VietReceiptExpenseDB];
@@ -12,6 +8,7 @@ GO
 USE [VietReceiptExpenseDB];
 GO
 
+-- Bang users
 IF OBJECT_ID(N'dbo.users', N'U') IS NULL
 BEGIN
     CREATE TABLE dbo.users (
@@ -29,6 +26,7 @@ BEGIN
 END
 GO
 
+-- Bang categories
 IF OBJECT_ID(N'dbo.categories', N'U') IS NULL
 BEGIN
     CREATE TABLE dbo.categories (
@@ -41,6 +39,7 @@ BEGIN
 END
 GO
 
+-- Bang expenses
 IF OBJECT_ID(N'dbo.expenses', N'U') IS NULL
 BEGIN
     CREATE TABLE dbo.expenses (
@@ -82,26 +81,27 @@ BEGIN
     );
     CREATE INDEX IX_expenses_user_date ON dbo.expenses(user_id, expense_date);
     CREATE INDEX IX_expenses_hitl_status ON dbo.expenses(hitl_status, needs_human_review);
-    CREATE INDEX IX_expenses_user_image_hash ON dbo.expenses(user_id, image_hash);
 END
 GO
 
+-- Bang expense_items
 IF OBJECT_ID(N'dbo.expense_items', N'U') IS NULL
 BEGIN
     CREATE TABLE dbo.expense_items (
         id             INT IDENTITY(1,1) PRIMARY KEY,
-        expense_id     INT           NOT NULL,
-        item_name      NVARCHAR(255) NOT NULL,
-        quantity       FLOAT         NOT NULL CONSTRAINT DF_item_qty DEFAULT 1.0,
-        original_price BIGINT        NULL,
-        unit_price     BIGINT        NULL,
-        total_price    BIGINT        NULL,
+        expense_id     INT            NOT NULL,
+        item_name      NVARCHAR(255)  NOT NULL,
+        quantity       DECIMAL(10, 3) NOT NULL CONSTRAINT DF_item_qty DEFAULT 1.000,
+        original_price BIGINT         NULL,
+        unit_price     BIGINT         NULL,
+        total_price    BIGINT         NULL,
         CONSTRAINT FK_items_expense FOREIGN KEY (expense_id) REFERENCES dbo.expenses(id) ON DELETE CASCADE
     );
     CREATE INDEX IX_items_expense_id ON dbo.expense_items(expense_id);
 END
 GO
 
+-- Bang budgets
 IF OBJECT_ID(N'dbo.budgets', N'U') IS NULL
 BEGIN
     CREATE TABLE dbo.budgets (
@@ -120,6 +120,7 @@ BEGIN
 END
 GO
 
+-- Bang audit_logs
 IF OBJECT_ID(N'dbo.audit_logs', N'U') IS NULL
 BEGIN
     CREATE TABLE dbo.audit_logs (
@@ -131,6 +132,92 @@ BEGIN
         detail_json   NVARCHAR(MAX) NULL,
         created_at    DATETIME2     NOT NULL CONSTRAINT DF_audit_created DEFAULT SYSUTCDATETIME(),
         CONSTRAINT FK_audit_actor FOREIGN KEY (actor_user_id) REFERENCES dbo.users(id)
+    );
+END
+GO
+
+-- Chi muc truy van
+IF NOT EXISTS (
+    SELECT 1 FROM sys.indexes
+    WHERE name = N'IX_expenses_user_image_hash'
+      AND object_id = OBJECT_ID(N'dbo.expenses')
+)
+BEGIN
+    CREATE INDEX IX_expenses_user_image_hash ON dbo.expenses(user_id, image_hash);
+END
+
+IF NOT EXISTS (
+    SELECT 1 FROM sys.indexes
+    WHERE name = N'IX_expenses_user_cat_date'
+      AND object_id = OBJECT_ID(N'dbo.expenses')
+)
+BEGIN
+    CREATE INDEX IX_expenses_user_cat_date ON dbo.expenses(user_id, category_id, expense_date);
+END
+
+IF NOT EXISTS (
+    SELECT 1 FROM sys.indexes
+    WHERE name = N'IX_audit_logs_created_at'
+      AND object_id = OBJECT_ID(N'dbo.audit_logs')
+)
+BEGIN
+    CREATE INDEX IX_audit_logs_created_at ON dbo.audit_logs(created_at DESC) INCLUDE (actor_user_id, action);
+END
+GO
+
+-- Rang buoc kiem tra du lieu
+IF NOT EXISTS (
+    SELECT 1 FROM sys.check_constraints
+    WHERE name = N'CK_expenses_amounts'
+      AND parent_object_id = OBJECT_ID(N'dbo.expenses')
+)
+BEGIN
+    ALTER TABLE dbo.expenses ADD CONSTRAINT CK_expenses_amounts CHECK (
+        total_cost >= 0
+        AND discount >= 0
+        AND vat_amount >= 0
+        AND (subtotal IS NULL OR subtotal >= 0)
+        AND (cash_received IS NULL OR cash_received >= 0)
+        AND (change_returned IS NULL OR change_returned >= 0)
+    );
+END
+
+IF NOT EXISTS (
+    SELECT 1 FROM sys.check_constraints
+    WHERE name = N'CK_expenses_hitl_status'
+      AND parent_object_id = OBJECT_ID(N'dbo.expenses')
+)
+BEGIN
+    ALTER TABLE dbo.expenses ADD CONSTRAINT CK_expenses_hitl_status CHECK (
+        hitl_status IN (N'approved', N'pending_review', N'rejected')
+    );
+END
+
+IF NOT EXISTS (
+    SELECT 1 FROM sys.check_constraints
+    WHERE name = N'CK_expense_items_values'
+      AND parent_object_id = OBJECT_ID(N'dbo.expense_items')
+)
+BEGIN
+    ALTER TABLE dbo.expense_items ADD CONSTRAINT CK_expense_items_values CHECK (
+        quantity > 0
+        AND (original_price IS NULL OR original_price >= 0)
+        AND (unit_price IS NULL OR unit_price >= 0)
+        AND (total_price IS NULL OR total_price >= 0)
+    );
+END
+
+IF NOT EXISTS (
+    SELECT 1 FROM sys.check_constraints
+    WHERE name = N'CK_budgets_values'
+      AND parent_object_id = OBJECT_ID(N'dbo.budgets')
+)
+BEGIN
+    ALTER TABLE dbo.budgets ADD CONSTRAINT CK_budgets_values CHECK (
+        limit_amount > 0
+        AND alert_threshold_pct BETWEEN 1 AND 100
+        AND month_key LIKE N'[0-9][0-9][0-9][0-9]-[0-1][0-9]'
+        AND RIGHT(month_key, 2) BETWEEN N'01' AND N'12'
     );
 END
 GO

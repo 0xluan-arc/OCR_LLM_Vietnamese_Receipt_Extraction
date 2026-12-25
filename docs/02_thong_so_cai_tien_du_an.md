@@ -45,4 +45,24 @@
 | **Ma trận nhớ `Delta + Omega Rule` (Eq. 68)** | MSE: **`0.265565`** \| Top-1 ($\sigma=0.05$): **`58.9%`** | Giảm **`-89.94%`** MSE \| Tăng **`+43.3%`** Top-1 |
 | **Bộ tối ưu `MultiScale_Muon_M3`** *(3 miền $T_1 \to T_2 \to T_3$)* | Tỷ lệ quên (Forgetting): **`30.0%`** \| Avg Acc: `60.0%` | Giảm **`-20.0`** điểm % tỷ lệ quên so với SGD (`50.0%`); đánh đổi `-6.7%` Avg Acc |
 
-> **File bảng Excel/CSV tương ứng:** `experiments/02_thong_so_cai_tien.csv`
+---
+
+## 4. Cải tiến Giai đoạn Mới nhất: Wild CV + Small VLM + Agentic Zoom (Ablation `allow_fallback=False`)
+*Nguồn đo thật: `experiments/ablation_vlm_real/ablation_summary.md` (Đợt v1) và `experiments/ablation_vlm_real_v2/ablation_summary.md` (Đợt v2 — sau tối ưu parser tọa độ VLM, prompt & quản lý VRAM 6GB).*
+*Cỡ mẫu: $N = 5$ hóa đơn kiểm thử độ khó cao (`qwen2.5vl:3b` cục bộ, khóa `allow_fallback=False`).*
+
+| Đợt đo / Cấu hình | Field F1 (↑) | EM `TOTAL_COST` (↑) | Math Error (↓) | HITL Rate (↓) | Latency (↓) | Avg Retries | Rollbacks | Ghi chú cải tiến |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
+| **v1** — `baseline` | `100.00%` | `100.00%` | `20.00%` | `20.00%` | `19.307s` | `0.20` | `0` | Mốc trước tối ưu |
+| **v1** — `wild_prep_vlm` | `80.00%` | `40.00%` | `60.00%` | `60.00%` | `52.780s` | `0.60` | `0` | Trước khi tối ưu parser VLM |
+| **v1** — `agentic_vlm` | `78.95%` | `60.00%` | `40.00%` | `40.00%` | `80.070s` | `1.00` | `2` | Zoom cứu `+20%` EM `TOTAL_COST`, giảm `-20%` Math Error & HITL |
+| **v2** — `baseline` | **`100.00%`** | **`100.00%`** | `20.00%` | `20.00%` | **`2.596s`** | `0.20` | `0` | Nhanh hơn **`7.4×`** so với v1 |
+| **v2** — `wild_prep_vlm` | **`100.00%`** | **`100.00%`** | `20.00%` | `20.00%` | **`17.761s`** | `0.20` | `0` | Tăng **`+20.00%`** F1, **`+60.00%`** EM, nhanh hơn **`3.0×`** |
+| **v2** — `agentic_vlm` | **`100.00%`** | **`100.00%`** | `20.00%` | `20.00%` | **`24.733s`** | `0.40` | `2` | Tăng **`+21.05%`** F1, **`+40.00%`** EM, nhanh hơn **`3.2×`**; Rollback bảo vệ 2 lần |
+
+### Kiểm chứng độ tin cậy hệ thống thực tế:
+- **End-to-End Acceptance (`experiments/e2e_acceptance_test_report.md`):** **`5/5 PASSED (100%)`** trong `7.78s`.
+- **Kiểm thử tự động (`pytest`):** Toàn bộ bộ kiểm thử đơn vị, hồi quy và tích hợp SQL Server thật (`test_integration_sqlserver_real.py`, `test_expense_rbac_sqlserver.py`) đều **PASSED 100%**.
+- **Giới hạn trung thực cần nêu rõ:** Kết quả Ablation VLM v1/v2 hiện đo trên `N = 5` mẫu smoke test độ khó cao (chưa chạy hết toàn bộ 232 ảnh Test MC-OCR 2021 do thời gian suy luận VLM 3B cục bộ ~18–25s/ảnh). Các chỉ số so sánh trực tiếp (`Δ`) chỉ tính giữa Baseline và mô hình cải tiến trên **cùng tập dữ liệu nội bộ**; thông số bài báo gốc MC-OCR 2021 / LMDX 2024 / Nested Learning 2025 dùng làm mốc tham chiếu học thuật.
+
+> **File bảng Excel/CSV tương ứng:** `experiments/02_thong_so_cai_tien.csv` và `experiments/ablation_vlm_real_v2/ablation_summary.csv`

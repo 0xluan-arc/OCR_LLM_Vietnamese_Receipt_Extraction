@@ -335,15 +335,89 @@ def get_models_status() -> Dict[str, Any]:
     }
 
 
+def _load_ablation_csv_rows(csv_path: Path) -> List[Dict[str, Any]]:
+    rows_parsed: List[Dict[str, Any]] = []
+    if not csv_path.is_file():
+        return rows_parsed
+    with csv_path.open("r", encoding="utf-8-sig", newline="") as f:
+        for r in csv.DictReader(f):
+            rows_parsed.append(
+                {
+                    "config": r.get("config", ""),
+                    "num_samples": int(float(r.get("num_samples") or 0)),
+                    "field_f1_pct": float(r.get("field_f1_pct") or 0.0),
+                    "exact_match_total_cost_pct": float(r.get("exact_match_total_cost_pct") or 0.0),
+                    "mean_latency_sec": float(r.get("mean_latency_sec") or 0.0),
+                    "math_error_rate_pct": float(r.get("math_error_rate_pct") or 0.0),
+                    "math_error_reduction_pct": float(r.get("math_error_reduction_pct") or 0.0),
+                    "hitl_rate_pct": float(r.get("hitl_rate_pct") or 0.0),
+                    "avg_retries": float(r.get("avg_retries") or 0.0),
+                    "rollback_count": int(float(r.get("rollback_count") or 0)),
+                }
+            )
+    return rows_parsed
+
+
+def _load_comprehensive_benchmarks(exp_dir: Path) -> Dict[str, Any]:
+    """Tổng hợp đầy đủ dữ liệu đo thật từ thư mục experiments/ để hiển thị trên Web Studio."""
+    out: Dict[str, Any] = {
+        "reference_papers": [
+            {"paper": "MC-OCR 2021 (IEEE-RIVF)", "method": "Faster R-CNN + TransformerOCR (Baseline BTC)", "dataset": "MC-OCR (4 trường)", "metric": "Task 2 CER ↓", "value": "32.19%", "source": "DOI 10.1109/RIVF51545.2021.9642077"},
+            {"paper": "MC-OCR 2021 (IEEE-RIVF)", "method": "YOLOv5 + TransformerOCR (Top 1)", "dataset": "MC-OCR (4 trường)", "metric": "Task 2 CER ↓", "value": "22.00%", "source": "DOI 10.1109/RIVF51545.2021.9642077"},
+            {"paper": "LMDX 2024 (ACL Findings)", "method": "GPT-3.5+OCR / Gemini Pro+OCR (Zero-shot)", "dataset": "CORD", "metric": "Micro-F1 ↑", "value": "48.92% / 59.57%", "source": "Perot2024_LMDX_ACL2024.pdf (Table 3)"},
+            {"paper": "LMDX 2024 (ACL Findings)", "method": "LMDX (PaLM 2-S: Zero-shot / FT 10 mẫu)", "dataset": "CORD", "metric": "Micro-F1 ↑", "value": "66.95% / 90.02%", "source": "Perot2024_LMDX_ACL2024.pdf (Table 3)"},
+            {"paper": "Nested Learning 2025 (NeurIPS)", "method": "RetNet (Hebbian) -> HOPE Full (1.3B)", "dataset": "WikiText / Reasoning", "metric": "PPL ↓ / Acc ↑", "value": "18.91 -> 14.39 / 58.04%", "source": "Behrouz2025_NestedLearning (Table 2)"},
+        ],
+        "ocr_mt2_n20": [
+            {"config": "Gốc: Tesseract 5 Raw (không tiền xử lý)", "cer_pct": 93.99, "wer_pct": 154.64, "latency_s": 1.300, "delta": "Mốc đối chứng", "source": "experiments/ocr_engine_benchmark_mt2.md"},
+            {"config": "Tesseract 5 + Tiền xử lý (CLAHE + Deskew)", "cer_pct": 50.91, "wer_pct": 86.82, "latency_s": 0.732, "delta": "Giảm -45.84% CER", "source": "experiments/ocr_engine_benchmark_mt2.md"},
+            {"config": "PaddleOCR (DBNet) + VietOCR + Tiền xử lý", "cer_pct": 38.22, "wer_pct": 52.06, "latency_s": 1.541, "delta": "Giảm -59.34% CER (15 ảnh thẳng: 18.79%)", "source": "experiments/ocr_engine_benchmark_mt2.md"},
+        ],
+        "kie_mt3_mt4_n20": [
+            {"config": "B1: Regex Baseline", "f1_4": 85.16, "f1_12": 87.61, "item_f1": 82.22, "math_err": 25.00, "halluc": 0.00, "latency_s": 1.67},
+            {"config": "B2: LLM Zero-shot (Gốc)", "f1_4": 68.53, "f1_12": 63.75, "item_f1": 18.03, "math_err": 80.00, "halluc": 11.98, "latency_s": 7.24},
+            {"config": "B3: LLM + Delta-Rule CMS", "f1_4": 70.06, "f1_12": 72.85, "item_f1": 47.06, "math_err": 50.00, "halluc": 5.29, "latency_s": 6.77},
+            {"config": "B4: LLM + CMS + LSS", "f1_4": 91.25, "f1_12": 90.31, "item_f1": 77.08, "math_err": 25.00, "halluc": 2.86, "latency_s": 7.71},
+            {"config": "Full Nested-KIE (Hybrid+CMS+LSS)", "f1_4": 91.25, "f1_12": 92.72, "item_f1": 79.17, "math_err": 20.00, "halluc": 1.44, "latency_s": 3.88},
+        ],
+        "nested_memory_n30": [
+            {"method": "Hebbian Rule (Gốc)", "mse": 2.639590, "top1_noisy_pct": 15.6, "note": "Mốc đối chứng (d=128, N=30)"},
+            {"method": "Delta Rule", "mse": 0.283675, "top1_noisy_pct": 55.6, "note": "Giảm -89.25% MSE, +40.0% Top-1"},
+            {"method": "Delta + Omega Rule (Eq. 68)", "mse": 0.265565, "top1_noisy_pct": 58.9, "note": "Giảm -89.94% MSE, +43.3% Top-1"},
+            {"method": "Standard SGD vs MultiScale_Muon_M3", "mse": None, "top1_noisy_pct": None, "note": "Giảm tỷ lệ quên (Forgetting) từ 50.0% xuống 30.0% (-20.0 điểm %)"},
+        ],
+        "ablation_v1": _load_ablation_csv_rows(exp_dir / "ablation_vlm_real" / "ablation_summary.csv"),
+        "ablation_v2": _load_ablation_csv_rows(exp_dir / "ablation_vlm_real_v2" / "ablation_summary.csv"),
+        "mcocr_232": None,
+    }
+
+    mcocr_232_path = exp_dir / "benchmark_mcocr_test_232.json"
+    if mcocr_232_path.is_file():
+        try:
+            d232 = json.loads(mcocr_232_path.read_text(encoding="utf-8"))
+            out["mcocr_232"] = {
+                "source_file": "experiments/benchmark_mcocr_test_232.json",
+                "total_test_images": d232.get("total_test_images", 232),
+                "elapsed_sec": d232.get("elapsed_sec", 0),
+                "full_232_metrics": d232.get("full_232_metrics", {}),
+                "scaling_curve": d232.get("scaling_curve", []),
+            }
+        except Exception as exc:
+            logger.warning("Không thể đọc benchmark_mcocr_test_232.json: %s", exc)
+    return out
+
+
 @app.get("/api/benchmarks")
 def get_real_benchmarks() -> Dict[str, Any]:
-    """Đọc dữ liệu thực nghiệm THẬT mới nhất sinh ra từ `scripts/run_ablation.py` (JSON hoặc CSV)."""
+    """Đọc dữ liệu thực nghiệm THẬT mới nhất sinh ra từ `scripts/run_ablation.py` và các benchmark trong `experiments/`."""
     exp_dir = PROJECT_ROOT / "experiments"
     if not exp_dir.exists():
         return {
             "available": False,
             "message": "Chưa có dữ liệu thực nghiệm. Vui lòng chạy `scripts/run_ablation.py` để tạo báo cáo.",
         }
+
+    comprehensive = _load_comprehensive_benchmarks(exp_dir)
 
     json_candidates = sorted(
         [p for p in exp_dir.rglob("ablation_summary.json") if p.is_file()],
@@ -362,6 +436,7 @@ def get_real_benchmarks() -> Dict[str, Any]:
                     "generated_at": datetime.fromtimestamp(latest.stat().st_mtime).strftime("%Y-%m-%d %H:%M:%S"),
                     "num_samples": int(payload.get("num_samples") or rows[0].get("num_samples", 0)),
                     "rows": rows,
+                    "comprehensive": comprehensive,
                 }
         except Exception as exc:
             logger.warning("Không thể đọc file benchmark JSON %s: %s", latest, exc)
@@ -374,24 +449,7 @@ def get_real_benchmarks() -> Dict[str, Any]:
     if csv_candidates:
         latest_csv = csv_candidates[0]
         try:
-            rows_parsed: List[Dict[str, Any]] = []
-            with latest_csv.open("r", encoding="utf-8-sig", newline="") as f:
-                reader = csv.DictReader(f)
-                for r in reader:
-                    rows_parsed.append(
-                        {
-                            "config": r.get("config", ""),
-                            "num_samples": int(float(r.get("num_samples") or 0)),
-                            "field_f1_pct": float(r.get("field_f1_pct") or 0.0),
-                            "exact_match_total_cost_pct": float(r.get("exact_match_total_cost_pct") or 0.0),
-                            "mean_latency_sec": float(r.get("mean_latency_sec") or 0.0),
-                            "math_error_rate_pct": float(r.get("math_error_rate_pct") or 0.0),
-                            "math_error_reduction_pct": float(r.get("math_error_reduction_pct") or 0.0),
-                            "hitl_rate_pct": float(r.get("hitl_rate_pct") or 0.0),
-                            "avg_retries": float(r.get("avg_retries") or 0.0),
-                            "rollback_count": int(float(r.get("rollback_count") or 0)),
-                        }
-                    )
+            rows_parsed = _load_ablation_csv_rows(latest_csv)
             if rows_parsed:
                 return {
                     "available": True,
@@ -399,6 +457,7 @@ def get_real_benchmarks() -> Dict[str, Any]:
                     "generated_at": datetime.fromtimestamp(latest_csv.stat().st_mtime).strftime("%Y-%m-%d %H:%M:%S"),
                     "num_samples": rows_parsed[0]["num_samples"],
                     "rows": rows_parsed,
+                    "comprehensive": comprehensive,
                 }
         except Exception as exc:
             logger.warning("Không thể đọc file benchmark CSV %s: %s", latest_csv, exc)
@@ -406,6 +465,7 @@ def get_real_benchmarks() -> Dict[str, Any]:
     return {
         "available": False,
         "message": "Chưa có dữ liệu thực nghiệm. Vui lòng chạy `scripts/run_ablation.py` để tạo báo cáo.",
+        "comprehensive": comprehensive,
     }
 
 

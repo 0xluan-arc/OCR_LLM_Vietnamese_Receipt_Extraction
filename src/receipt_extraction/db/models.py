@@ -7,6 +7,7 @@ Toàn bộ cột chuỗi tiếng Việt dùng `Unicode` / `UnicodeText` (tương
 from __future__ import annotations
 
 from datetime import date, datetime
+from decimal import Decimal
 from typing import List, Optional
 
 from sqlalchemy import (
@@ -14,10 +15,10 @@ from sqlalchemy import (
     Boolean,
     Date,
     DateTime,
-    Float,
     ForeignKey,
     Index,
     Integer,
+    Numeric,
     Unicode,
     UnicodeText,
     UniqueConstraint,
@@ -73,6 +74,7 @@ class Expense(Base):
         Index("IX_expenses_user_date", "user_id", "expense_date"),
         Index("IX_expenses_hitl_status", "hitl_status", "needs_human_review"),
         Index("IX_expenses_user_image_hash", "user_id", "image_hash"),
+        Index("IX_expenses_user_cat_date", "user_id", "category_id", "expense_date"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
@@ -133,7 +135,7 @@ class ExpenseItem(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     expense_id: Mapped[int] = mapped_column(Integer, ForeignKey("expenses.id", ondelete="CASCADE"), nullable=False, index=True)
     item_name: Mapped[str] = mapped_column(Unicode(255), nullable=False)
-    quantity: Mapped[float] = mapped_column(Float, nullable=False, default=1.0)
+    quantity: Mapped[Decimal] = mapped_column(Numeric(10, 3), nullable=False, default=Decimal("1.000"))
     original_price: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
     unit_price: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
     total_price: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)

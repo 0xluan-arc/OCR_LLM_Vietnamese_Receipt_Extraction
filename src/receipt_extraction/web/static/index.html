@@ -1039,6 +1039,124 @@
                     </table>
                 </div>
             </div>
+
+            <!-- SECTION A: QUY MÔ LỚN MC-OCR 2021 (N = 232 ẢNH TEST THẬT) -->
+            <div id="bench-mcocr-232-block" class="hidden space-y-4 pt-2">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                        <h3 class="text-sm font-semibold text-slate-900">1. Kiểm chứng quy mô lớn trên tập Test chính thức MC-OCR 2021 (N = 232 ảnh thật)</h3>
+                        <p id="bench-232-meta" class="text-xs text-slate-500">Đường cong hội tụ từ N = 10 đến N = 232 ảnh với khoảng tin cậy 95% Bootstrap CI (luật O(1/√N)).</p>
+                    </div>
+                    <span class="px-2.5 py-1 rounded-full text-[11px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">Đã kiểm chứng 232 ảnh thật</span>
+                </div>
+                <div class="grid grid-cols-1 xl:grid-cols-2 gap-5">
+                    <div class="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
+                        <h4 class="text-xs font-semibold text-slate-700">Đường cong hội tụ độ chính xác (N = 10 → 232 ảnh)</h4>
+                        <div class="h-[270px] w-full"><canvas id="chart-bench-232-conv"></canvas></div>
+                    </div>
+                    <div class="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
+                        <h4 class="text-xs font-semibold text-slate-700">Thu hẹp biên sai số 95% Bootstrap CI (±%) theo luật O(1/√N)</h4>
+                        <div class="h-[270px] w-full"><canvas id="chart-bench-232-ci"></canvas></div>
+                    </div>
+                </div>
+                <div class="bg-white border border-slate-200 rounded-xl overflow-hidden">
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left text-xs border-collapse">
+                            <thead>
+                                <tr class="border-b border-slate-200 bg-slate-50 text-slate-500 text-[11px]">
+                                    <th class="py-2.5 px-4">Cỡ mẫu</th>
+                                    <th class="py-2.5 px-4 text-right">Tesseract Raw 4f-F1 (±95% CI)</th>
+                                    <th class="py-2.5 px-4 text-right">Tesseract EM TOTAL</th>
+                                    <th class="py-2.5 px-4 text-right">Oracle+Regex 4f-F1 (±95% CI)</th>
+                                    <th class="py-2.5 px-4 text-right">Oracle 11f-F1</th>
+                                    <th class="py-2.5 px-4 text-right">Oracle EM TOTAL (±95% CI)</th>
+                                    <th class="py-2.5 px-4 text-right">Oracle Math Err</th>
+                                </tr>
+                            </thead>
+                            <tbody id="bench-232-tbody" class="divide-y divide-slate-100 num-clean"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- SECTION B: CẢI TIẾN KIE 12 TRƯỜNG (N=20), OCR (N=20) & NESTED LEARNING -->
+            <div id="bench-kie-ocr-block" class="hidden space-y-4 pt-2">
+                <div>
+                    <h3 class="text-sm font-semibold text-slate-900">2. Cải tiến Trích xuất KIE 12 nhóm trường (N = 20), OCR (N = 20) &amp; Bộ nhớ Nested Learning</h3>
+                    <p class="text-xs text-slate-500">Nguồn đo thật: experiments/ocr_engine_benchmark_mt2.md, end_to_end_real_receipts_mt3_mt4.md, nested_learning_theoretical_proof.md</p>
+                </div>
+                <div class="grid grid-cols-1 xl:grid-cols-2 gap-5">
+                    <div class="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
+                        <h4 class="text-xs font-semibold text-slate-700">So sánh 12-field F1, Lỗi Toán học &amp; Ảo giác (N = 20 hóa đơn thực tế)</h4>
+                        <div class="h-[270px] w-full"><canvas id="chart-bench-kie20"></canvas></div>
+                    </div>
+                    <div class="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
+                        <h4 class="text-xs font-semibold text-slate-700">So sánh CER / WER Tiền xử lý &amp; OCR (N = 20 ảnh thực địa)</h4>
+                        <div class="h-[270px] w-full"><canvas id="chart-bench-ocr20"></canvas></div>
+                    </div>
+                </div>
+                <div class="grid grid-cols-1 xl:grid-cols-2 gap-5">
+                    <div class="bg-white border border-slate-200 rounded-xl overflow-hidden">
+                        <div class="px-4 py-2.5 border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-700">Bảng chi tiết KIE 12 nhóm trường (N = 20, Qwen2.5-1.5B)</div>
+                        <div class="overflow-x-auto">
+                            <table class="w-full text-left text-xs border-collapse">
+                                <thead>
+                                    <tr class="border-b border-slate-200 text-slate-500 text-[11px]">
+                                        <th class="py-2 px-3">Cấu hình</th>
+                                        <th class="py-2 px-3 text-right">12f-F1</th>
+                                        <th class="py-2 px-3 text-right">Item F1</th>
+                                        <th class="py-2 px-3 text-right">Lỗi toán</th>
+                                        <th class="py-2 px-3 text-right">Ảo giác</th>
+                                        <th class="py-2 px-3 text-right">E2E</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="bench-kie20-tbody" class="divide-y divide-slate-100 num-clean"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                    <div class="bg-white border border-slate-200 rounded-xl overflow-hidden">
+                        <div class="px-4 py-2.5 border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-700">Bảng Kiểm chứng Lý thuyết Bộ nhớ &amp; Học Liên tục (d = 128, N = 30)</div>
+                        <div class="overflow-x-auto">
+                            <table class="w-full text-left text-xs border-collapse">
+                                <thead>
+                                    <tr class="border-b border-slate-200 text-slate-500 text-[11px]">
+                                        <th class="py-2 px-3">Phương pháp</th>
+                                        <th class="py-2 px-3 text-right">MSE ↓</th>
+                                        <th class="py-2 px-3 text-right">Top-1 ↑</th>
+                                        <th class="py-2 px-3">Mức cải tiến</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="bench-mem-tbody" class="divide-y divide-slate-100 num-clean"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- SECTION C: MỐC THAM CHIẾU BÀI BÁO GỐC (PDF/DOI VERIFIED) -->
+            <div id="bench-papers-block" class="hidden space-y-3 pt-2">
+                <div>
+                    <h3 class="text-sm font-semibold text-slate-900">3. Mốc tham chiếu từ các Bài báo Gốc (đã kiểm chứng PDF / DOI)</h3>
+                    <p class="text-xs text-slate-500">Nguồn: docs/01_thong_so_goc_chuan.md (dùng làm mốc bối cảnh học thuật, không so sánh chéo sai tập dữ liệu).</p>
+                </div>
+                <div class="bg-white border border-slate-200 rounded-xl overflow-hidden">
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left text-xs border-collapse">
+                            <thead>
+                                <tr class="border-b border-slate-200 bg-slate-50 text-slate-500 text-[11px]">
+                                    <th class="py-2.5 px-4">Bài báo gốc</th>
+                                    <th class="py-2.5 px-4">Mô hình / Phương pháp</th>
+                                    <th class="py-2.5 px-4">Tập dữ liệu</th>
+                                    <th class="py-2.5 px-4">Thước đo</th>
+                                    <th class="py-2.5 px-4 text-right">Giá trị gốc</th>
+                                    <th class="py-2.5 px-4">Nguồn xác minh</th>
+                                </tr>
+                            </thead>
+                            <tbody id="bench-papers-tbody" class="divide-y divide-slate-100 num-clean"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
         </div>
     </section>
 
@@ -2038,10 +2156,197 @@
                         },
                     });
                 }
+
+                // Render comprehensive defense benchmarks (N=232 MC-OCR, N=20 KIE/OCR, Memory, Reference Papers)
+                renderComprehensiveBenchmarks(payload.comprehensive || null);
             } catch (err) {
                 realEl?.classList.add("hidden");
                 emptyEl?.classList.remove("hidden");
                 if (emptyMsgEl) emptyMsgEl.textContent = `Lỗi tải dữ liệu thực nghiệm: ${err.message}`;
+            }
+        }
+
+        let bench232ConvChart = null, bench232CiChart = null, benchKie20Chart = null, benchOcr20Chart = null;
+
+        function renderComprehensiveBenchmarks(comp) {
+            const b232 = document.getElementById("bench-mcocr-232-block");
+            const bKie = document.getElementById("bench-kie-ocr-block");
+            const bPap = document.getElementById("bench-papers-block");
+            if (!comp) return;
+
+            const isDark = document.body.classList.contains("dark-mode");
+            const gridColor = isDark ? "#334155" : "#e2e8f0";
+            const tickColor = isDark ? "#94a3b8" : "#475569";
+
+            // 1. MC-OCR N=232
+            if (comp.mcocr_232 && Array.isArray(comp.mcocr_232.scaling_curve) && comp.mcocr_232.scaling_curve.length) {
+                b232?.classList.remove("hidden");
+                const sc = comp.mcocr_232.scaling_curve;
+                const oRows = sc.filter(r => r.config === "oracle_ceiling");
+                const rRows = sc.filter(r => r.config === "raw_baseline");
+                const meta232 = document.getElementById("bench-232-meta");
+                if (meta232) {
+                    meta232.textContent = `Nguồn đo thật: ${comp.mcocr_232.source_file} | Tổng ảnh Test: ${comp.mcocr_232.total_test_images} | Thời gian chạy: ${comp.mcocr_232.elapsed_sec}s`;
+                }
+
+                const tb232 = document.getElementById("bench-232-tbody");
+                if (tb232) {
+                    tb232.innerHTML = "";
+                    oRows.forEach((ro, idx) => {
+                        const rr = rRows[idx] || {};
+                        const tr = document.createElement("tr");
+                        if (idx === oRows.length - 1) tr.className = "bg-emerald-50/50 font-semibold";
+                        [
+                            [`N = ${ro.n}`, "py-2 px-4 font-semibold text-slate-800"],
+                            [`${Number(rr.f1_4_pct || 0).toFixed(2)}% (±${Number(rr.f1_4_ci95_hw || 0).toFixed(2)}%)`, "py-2 px-4 text-right"],
+                            [`${Number(rr.em_total_pct || 0).toFixed(2)}%`, "py-2 px-4 text-right"],
+                            [`${Number(ro.f1_4_pct).toFixed(2)}% (±${Number(ro.f1_4_ci95_hw).toFixed(2)}%)`, "py-2 px-4 text-right text-blue-700 font-semibold"],
+                            [`${Number(ro.f1_11_pct).toFixed(2)}%`, "py-2 px-4 text-right"],
+                            [`${Number(ro.em_total_pct).toFixed(2)}% (±${Number(ro.em_ci95_hw).toFixed(2)}%)`, "py-2 px-4 text-right text-emerald-700"],
+                            [`${Number(ro.math_err_pct).toFixed(2)}%`, "py-2 px-4 text-right"],
+                        ].forEach(([txt, cls]) => {
+                            const td = document.createElement("td");
+                            td.className = cls;
+                            td.textContent = txt;
+                            tr.appendChild(td);
+                        });
+                        tb232.appendChild(tr);
+                    });
+                }
+
+                if (typeof Chart !== "undefined") {
+                    const nLabels = oRows.map(r => `N=${r.n}`);
+                    if (bench232ConvChart) bench232ConvChart.destroy();
+                    bench232ConvChart = new Chart(document.getElementById("chart-bench-232-conv"), {
+                        type: "line",
+                        data: {
+                            labels: nLabels,
+                            datasets: [
+                                { label: "Oracle+Regex 4f-F1 (%)", data: oRows.map(r => r.f1_4_pct), borderColor: "#2563eb", backgroundColor: "rgba(37,99,235,0.12)", tension: 0.2, fill: false, pointRadius: 4 },
+                                { label: "Oracle+Regex EM TOTAL (%)", data: oRows.map(r => r.em_total_pct), borderColor: "#10b981", borderDash: [5, 4], tension: 0.2, fill: false, pointRadius: 4 },
+                                { label: "Tesseract Raw 4f-F1 (%)", data: rRows.map(r => r.f1_4_pct), borderColor: "#e11d48", tension: 0.2, fill: false, pointRadius: 4 },
+                            ],
+                        },
+                        options: { responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: true, max: 105, grid: { color: gridColor }, ticks: { color: tickColor } }, x: { grid: { display: false }, ticks: { color: tickColor } } } },
+                    });
+
+                    if (bench232CiChart) bench232CiChart.destroy();
+                    bench232CiChart = new Chart(document.getElementById("chart-bench-232-ci"), {
+                        type: "line",
+                        data: {
+                            labels: nLabels,
+                            datasets: [
+                                { label: "95% CI Half-Width EM TOTAL (±%)", data: oRows.map(r => r.em_ci95_hw), borderColor: "#10b981", tension: 0.25, pointRadius: 4 },
+                                { label: "95% CI Half-Width 4f-F1 (±%)", data: oRows.map(r => r.f1_4_ci95_hw), borderColor: "#2563eb", tension: 0.25, pointRadius: 4 },
+                            ],
+                        },
+                        options: { responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: true, grid: { color: gridColor }, ticks: { color: tickColor } }, x: { grid: { display: false }, ticks: { color: tickColor } } } },
+                    });
+                }
+            }
+
+            // 2. KIE N=20, OCR N=20 & Nested Memory
+            if (Array.isArray(comp.kie_mt3_mt4_n20) && comp.kie_mt3_mt4_n20.length) {
+                bKie?.classList.remove("hidden");
+                const tbKie = document.getElementById("bench-kie20-tbody");
+                if (tbKie) {
+                    tbKie.innerHTML = "";
+                    comp.kie_mt3_mt4_n20.forEach((r, i) => {
+                        const tr = document.createElement("tr");
+                        if (i === comp.kie_mt3_mt4_n20.length - 1) tr.className = "bg-blue-50/60 font-semibold";
+                        [
+                            [r.config, "py-2 px-3 text-slate-800 font-medium"],
+                            [`${Number(r.f1_12).toFixed(2)}%`, "py-2 px-3 text-right text-blue-700 font-semibold"],
+                            [`${Number(r.item_f1).toFixed(2)}%`, "py-2 px-3 text-right"],
+                            [`${Number(r.math_err).toFixed(2)}%`, "py-2 px-3 text-right"],
+                            [`${Number(r.halluc).toFixed(2)}%`, "py-2 px-3 text-right"],
+                            [`${Number(r.latency_s).toFixed(2)}s`, "py-2 px-3 text-right"],
+                        ].forEach(([txt, cls]) => {
+                            const td = document.createElement("td");
+                            td.className = cls;
+                            td.textContent = txt;
+                            tr.appendChild(td);
+                        });
+                        tbKie.appendChild(tr);
+                    });
+                }
+
+                const tbMem = document.getElementById("bench-mem-tbody");
+                if (tbMem && Array.isArray(comp.nested_memory_n30)) {
+                    tbMem.innerHTML = "";
+                    comp.nested_memory_n30.forEach((r) => {
+                        const tr = document.createElement("tr");
+                        [
+                            [r.method, "py-2 px-3 font-medium text-slate-800"],
+                            [r.mse !== null ? Number(r.mse).toFixed(4) : "—", "py-2 px-3 text-right"],
+                            [r.top1_noisy_pct !== null ? `${Number(r.top1_noisy_pct).toFixed(1)}%` : "—", "py-2 px-3 text-right"],
+                            [r.note, "py-2 px-3 text-slate-600"],
+                        ].forEach(([txt, cls]) => {
+                            const td = document.createElement("td");
+                            td.className = cls;
+                            td.textContent = txt;
+                            tr.appendChild(td);
+                        });
+                        tbMem.appendChild(tr);
+                    });
+                }
+
+                if (typeof Chart !== "undefined") {
+                    if (benchKie20Chart) benchKie20Chart.destroy();
+                    benchKie20Chart = new Chart(document.getElementById("chart-bench-kie20"), {
+                        type: "bar",
+                        data: {
+                            labels: comp.kie_mt3_mt4_n20.map(r => r.config.split(":")[0]),
+                            datasets: [
+                                { label: "12f-F1 (%) ↑", data: comp.kie_mt3_mt4_n20.map(r => r.f1_12), backgroundColor: "#2563eb", borderRadius: 5 },
+                                { label: "Lỗi toán (%) ↓", data: comp.kie_mt3_mt4_n20.map(r => r.math_err), backgroundColor: "#f43f5e", borderRadius: 5 },
+                                { label: "Ảo giác (%) ↓", data: comp.kie_mt3_mt4_n20.map(r => r.halluc), backgroundColor: "#64748b", borderRadius: 5 },
+                            ],
+                        },
+                        options: { responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: true, max: 105, grid: { color: gridColor }, ticks: { color: tickColor } }, x: { grid: { display: false }, ticks: { color: tickColor } } } },
+                    });
+
+                    if (Array.isArray(comp.ocr_mt2_n20) && comp.ocr_mt2_n20.length) {
+                        if (benchOcr20Chart) benchOcr20Chart.destroy();
+                        benchOcr20Chart = new Chart(document.getElementById("chart-bench-ocr20"), {
+                            type: "bar",
+                            data: {
+                                labels: ["Tesseract Raw", "Tesseract + Prep", "Paddle+VietOCR+Prep"],
+                                datasets: [
+                                    { label: "CER (%) ↓", data: comp.ocr_mt2_n20.map(r => r.cer_pct), backgroundColor: "#1e3a8a", borderRadius: 5 },
+                                    { label: "WER (%) ↓", data: comp.ocr_mt2_n20.map(r => r.wer_pct), backgroundColor: "#94a3b8", borderRadius: 5 },
+                                ],
+                            },
+                            options: { responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: true, grid: { color: gridColor }, ticks: { color: tickColor } }, x: { grid: { display: false }, ticks: { color: tickColor } } } },
+                        });
+                    }
+                }
+            }
+
+            // 3. Reference Papers
+            if (Array.isArray(comp.reference_papers) && comp.reference_papers.length) {
+                bPap?.classList.remove("hidden");
+                const tbPap = document.getElementById("bench-papers-tbody");
+                if (tbPap) {
+                    tbPap.innerHTML = "";
+                    comp.reference_papers.forEach((p) => {
+                        const tr = document.createElement("tr");
+                        [
+                            [p.paper, "py-2 px-4 font-semibold text-slate-800"],
+                            [p.method, "py-2 px-4 text-slate-700"],
+                            [p.dataset, "py-2 px-4 text-slate-600"],
+                            [p.metric, "py-2 px-4 text-slate-600"],
+                            [p.value, "py-2 px-4 text-right font-semibold text-blue-700"],
+                            [p.source, "py-2 px-4 text-slate-500 text-[11px]"],
+                        ].forEach(([txt, cls]) => {
+                            const td = document.createElement("td");
+                            td.className = cls;
+                            td.textContent = txt;
+                            tr.appendChild(td);
+                        });
+                        tbPap.appendChild(tr);
+                    });
+                }
             }
         }
 
