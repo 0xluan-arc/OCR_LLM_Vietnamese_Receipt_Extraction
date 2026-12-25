@@ -27,7 +27,7 @@ def main() -> None:
     init_db(auto_create_database=True)
     print("[SQLServer] KHỞI TẠO THÀNH CÔNG!")
     print("  - Database: VietReceiptExpenseDB (6 bảng: users, categories, expenses, expense_items, budgets, audit_logs)")
-    print("  - Tài khoản Admin mặc định: admin / Admin@123456")
+    print("  - Tài khoản Admin: khởi tạo từ biến môi trường DEFAULT_ADMIN_USERNAME và ADMIN_SEED_PASSWORD trong file .env")
 
 
 if __name__ == "__main__":
