@@ -241,21 +241,28 @@ def test_scenario_5_trace_images_flag_and_fallback_bottom_30_percent_region():
     no_bbox_ocr = _make_global_ocr("Cam on quy khach", with_bbox=False)
     missing_total_data = ReceiptData(
         seller_name="SIEU THI CIRCLE K",
-        items=[ReceiptItem(item_name="Ca phe sua", quantity=2.0, unit_price=25000, total_price=50000)],
-        subtotal=50000,
+        items=[],
+        subtotal=None,
         total_cost=None,
     )
 
-    # Kiểm chứng trực tiếp detect_validation_anomalies fallback vùng 30% đáy
+    # Kiểm chứng trực tiếp detect_validation_anomalies fallback vùng 35% đáy (0.65 * 700 = 455)
     _, _, anoms = detect_validation_anomalies(missing_total_data, no_bbox_ocr, image_size=(500, 700))
     total_anoms = [a for a in anoms if a.code == "MISSING_TOTAL_COST"]
     assert len(total_anoms) == 1
     assert total_anoms[0].used_fallback_region is True
-    assert total_anoms[0].suspect_bboxes == [(0, 490, 500, 700)]
+    assert total_anoms[0].suspect_bboxes == [(0, 455, 500, 700)]
 
-    # 5a. include_trace_images=False -> KHÔNG có khóa crop_base64
-    ocr_eng_a = _MockUnloadableVLMEngine(no_bbox_ocr, zoom_texts=["TONG CONG: 50.000"])
-    ext_a = _SequenceExtractor([missing_total_data, _valid_receipt()])
+    # 5a. include_trace_images=False -> KHÔNG có khóa crop_base64 (dùng OCR đọc lệch tổng 999.999 không có bbox để kích hoạt Zoom 35% đáy)
+    no_bbox_mismatch_ocr = _make_global_ocr("Cam on quy khach 999.999", with_bbox=False)
+    mismatch_total_data = ReceiptData(
+        seller_name="SIEU THI CIRCLE K",
+        items=[ReceiptItem(item_name="Ca phe sua", quantity=2.0, unit_price=25000, total_price=50000)],
+        subtotal=50000,
+        total_cost=999999,
+    )
+    ocr_eng_a = _MockUnloadableVLMEngine(no_bbox_mismatch_ocr, zoom_texts=["TONG CONG: 50.000"])
+    ext_a = _SequenceExtractor([mismatch_total_data, _valid_receipt()])
     pipe_a = AgenticSelfCorrectingPipeline(
         ocr_engine=ocr_eng_a,
         extractor=ext_a,
@@ -267,8 +274,8 @@ def test_scenario_5_trace_images_flag_and_fallback_bottom_30_percent_region():
     assert out_a.agentic_trace[0]["used_fallback_region"] is True
 
     # 5b. include_trace_images=True -> CÓ khóa crop_base64 hợp lệ
-    ocr_eng_b = _MockUnloadableVLMEngine(no_bbox_ocr, zoom_texts=["TONG CONG: 50.000"])
-    ext_b = _SequenceExtractor([missing_total_data, _valid_receipt()])
+    ocr_eng_b = _MockUnloadableVLMEngine(no_bbox_mismatch_ocr, zoom_texts=["TONG CONG: 50.000"])
+    ext_b = _SequenceExtractor([mismatch_total_data, _valid_receipt()])
     pipe_b = AgenticSelfCorrectingPipeline(
         ocr_engine=ocr_eng_b,
         extractor=ext_b,
